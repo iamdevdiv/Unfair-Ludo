@@ -5,7 +5,7 @@ import { DieView } from './Die';
 import { FxLayer } from './FxLayer';
 import { Icon } from './icons';
 import { Avatar, PlayerChip, CardArt, Pips, TimerPie, TimerBar } from './ui';
-import { waitText, DraftOverlay, EmojiRing, GameOver, PickRow, Presence, VoteOverlay } from './Overlays';
+import { DraftOverlay, EmojiRing, GameOver, PickRow, Presence, VoteOverlay } from './Overlays';
 import { ChatDrawer, RulebookDrawer, SettingsDrawer } from './Drawers';
 import { director, send, sendIntent, useApp } from './store';
 import { haptic, prefs, sfx, subscribePrefs } from './audio';
@@ -36,7 +36,7 @@ function HandCard({ card, state, selected, discarding, onTap, onLong, timer, rea
   const lp = useLongPress(onLong, onTap);
   return (
     <button className={`hand-card ${state} ${selected ? 'selected' : ''} ${discarding ? 'discard' : ''} ${reason ? 'shake' : ''}`} data-anchor={`card:${card}`} {...lp}>
-      <CardArt card={card} size={58} />
+      <CardArt card={card} size={48} />
       {timer && <span className="card-timer"><TimerPie size={26} color="#2fd07b" ms={timer.ms} delay={timer.delay} id={timer.id} /></span>}
       {reason && <span className="reason"><Icon name={REASON_ICON[reason] ?? 'nomove'} size={18} color="#fff" /></span>}
     </button>
@@ -278,6 +278,7 @@ export function Game() {
             <PlayerChip key={p.id} p={p} me={p.id === playerId}
               active={p.id === pub.activeId && pub.phase !== 'GAME_OVER'}
               selectable={avatarSelectable(p.id)} threat={!!pub.capture && pub.capture.options.some((o) => pub.pawns.find((w) => w.id === o)?.ownerId === p.id)} dim={!!mode && mode.spec.kind === 'player' && !avatarSelectable(p.id)}
+              wait={tv && ((tv.kind === 'draft' && pub.draft?.waiting?.includes(p.id)) || (tv.kind === 'capture' && p.id === pub.activeId && p.id !== playerId)) ? { id: tv.id, ms: tv.ms, delay: tv.delay } : null}
               onTap={() => onAvatar(p.id)} />
           ))}
         </div>
@@ -308,10 +309,7 @@ export function Game() {
           onAmbiguous={(idxs) => setPicker(idxs)}
           onPickTile={(t) => { if (mode) { setMode({ ...mode, tile: t }); sfx.tick(); } }}
         />
-        {pub.phase === 'DRAFT' && !me?.draft && (
-          <div className="toast wait-toast"><Icon name="hourglass" size={22} color="#ffd23f" /><span className="toast-text">{waitText((pub.draft?.waiting ?? []).map((id) => players.find((p) => p.id === id)?.name ?? '?'), 'to pick a card')}</span>{tv?.kind === 'draft' && <TimerBar ms={tv.ms} delay={tv.delay} id={tv.id} />}</div>
-        )}
-        {pub.phase === 'CAPTURE' && pub.capture && ready && (
+        {pub.phase === 'CAPTURE' && pub.capture && ready && pub.activeId === playerId && (
           <div className="toast wait-toast"><Icon name="capture" size={22} color="#ff4d5e" /><span className="toast-text">{pub.activeId === playerId ? 'Tap a pawn to send home' : `${players.find((p) => p.id === pub.activeId)?.name ?? ''} is choosing who to send home`}</span>{tv?.kind === 'capture' && <TimerBar ms={tv.ms} delay={tv.delay} id={tv.id} />}</div>
         )}
         {shown.toast && <div className="toast" key={shown.toast.id} style={{ ['--tc' as any]: shown.toast.color }}><Icon name={shown.toast.icon} size={26} color={shown.toast.color} />{shown.toast.text && <span className="toast-text">{shown.toast.text}</span>}</div>}
@@ -327,7 +325,7 @@ export function Game() {
         )}
         <div className="die-zone">
           <button className={`die-btn ${dieCls} ${mode ? 'chip' : ''}`} onClick={dieTap} disabled={!canRoll && !director.busy} aria-label="die" data-anchor="die">
-            <DieView dice={restDice} hideSum={pub.phase === 'TURN_ROLL'} seq={shown.rollSeq} instant={shown.rollInstant} settled={shown.settled} size={mode ? 44 : 56} />
+            <DieView dice={restDice} hideSum={pub.phase === 'TURN_ROLL'} seq={shown.rollSeq} instant={shown.rollInstant} settled={shown.settled} size={mode ? 34 : 42} />
           </button>
           {mode && <span className="mode-text">{mode.spec.kind === 'swap' && mode.spec.pairs.length > 1 ? (mode.picks.length === 0 ? 'Tap the first pawn to swap' : mode.picks.length === 1 ? 'Now tap the pawn to swap it with' : 'Tap ✓ to swap, or tap a pawn to change') : CARD_TEXT[mode.card]}</span>}
           {hint && canRoll && <span className="finger-hint"><Icon name="finger" size={34} color="#fff" /></span>}

@@ -84,9 +84,9 @@ export function Avatar({ p, active, selectable, dim, timer, onTap, me, size = 40
 }
 
 /** one player in the roster strip above the board: shape, full name, card count, turn timer ring */
-export function PlayerChip({ p, active, selectable, threat, dim, timer, onTap, me }: {
+export function PlayerChip({ p, active, selectable, threat, dim, timer, wait, onTap, me }: {
   p: PublicPlayer; active: boolean; selectable?: boolean; threat?: boolean; dim?: boolean; me?: boolean;
-  timer?: { id: number | string; ms: number; delay: number } | null; onTap?: () => void;
+  timer?: { id: number | string; ms: number; delay: number } | null; wait?: { id: number | string; ms: number; delay: number } | null; onTap?: () => void;
 }) {
   const color = COLORS[p.colorShape];
   const out = p.left || !p.connected;
@@ -111,6 +111,7 @@ export function PlayerChip({ p, active, selectable, threat, dim, timer, onTap, m
           {!p.connected && !p.left && <Icon name="wifioff" size={13} color="#ffc93c" />}
         </span>
       </span>
+      {wait && <TimerBar id={wait.id} ms={wait.ms} delay={wait.delay} color="#ffd23f" />}
     </button>
   );
 }

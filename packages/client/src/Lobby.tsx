@@ -57,7 +57,7 @@ export function Lobby() {
   return (
     <div className="lobby">
       <div className="lobby-top">
-        <button className="btn icon round" onClick={leaveRoom} aria-label="leave"><Icon name="back" size={24} /></button>
+        <button className="btn icon round" onClick={leaveRoom} aria-label="leave"><Icon name="back" size={20} /></button>
         <button className="code-pill" onClick={() => { navigator.clipboard?.writeText(lobby.code).catch(() => {}); setCopied('code'); setTimeout(() => setCopied(null), 1200); }} aria-label="copy room code">
           {copied === 'code' ? <span className="cp-done">Code copied</span> : <><span className="cp-lbl">Room</span>{lobby.code.split('').map((c, i) => <b key={i}>{c}</b>)}</>}
         </button>
@@ -69,7 +69,7 @@ export function Lobby() {
           navigator.clipboard?.writeText(share).catch(() => {});
           setCopied('link'); setTimeout(() => setCopied(null), 1600);
         }}>
-          <Icon name={copied === 'link' ? 'check' : 'share'} size={22} color="#1a1d3b" /><span>{copied === 'link' ? 'Link copied' : 'Share invite'}</span>
+          <Icon name={copied === 'link' ? 'check' : 'share'} size={18} color="#1a1d3b" /><span>{copied === 'link' ? 'Copied' : 'Invite'}</span>
         </button>
       </div>
 
@@ -77,7 +77,7 @@ export function Lobby() {
       <div className="slots">
         {Array.from({ length: 8 }, (_, i) => (
           <button key={i} style={{ ['--seat' as any]: COLORS[i] }} className={`slot ${me?.colorShape === i ? 'on' : ''}`} disabled={taken.has(i) && me?.colorShape !== i} onClick={() => send('slot', { colorShape: i })}>
-            <Token shape={i} size={34} />
+            <Token shape={i} size={26} />
           </button>
         ))}
       </div>
@@ -91,13 +91,19 @@ export function Lobby() {
             ))}
           </div>
           <div className="pack-info"><Icon name={PACK_ICON[lobby.settings.pack]} size={20} color="var(--accent)" /><span>{PACK_TEXT[lobby.settings.pack]}</span></div>
-          <div className="lbl">Seconds per turn</div>
-          <div className="seg">
-            {[20, 30, 45].map((s) => <button key={s} className={lobby.settings.timerSec === s ? 'on' : ''} onClick={() => set({ timerSec: s })}><Icon name="hourglass" size={18} /><span>{s}</span></button>)}
-          </div>
-          <div className="lbl">Max players</div>
-          <div className="seg">
-            {[2, 3, 4, 5, 6, 7, 8].map((n) => <button key={n} className={lobby.settings.maxPlayers === n ? 'on' : ''} onClick={() => set({ maxPlayers: n })}><span>{n}</span></button>)}
+          <div className="two">
+            <div>
+              <div className="lbl">Seconds per turn</div>
+              <div className="seg">
+                {[20, 30, 45].map((s) => <button key={s} className={lobby.settings.timerSec === s ? 'on' : ''} onClick={() => set({ timerSec: s })}><span>{s}</span></button>)}
+              </div>
+            </div>
+            <div>
+              <div className="lbl">Max players</div>
+              <div className="seg">
+                {[2, 3, 4, 5, 6, 7, 8].map((n) => <button key={n} className={lobby.settings.maxPlayers === n ? 'on' : ''} onClick={() => set({ maxPlayers: n })}><span>{n}</span></button>)}
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -128,7 +134,7 @@ export function Lobby() {
       <div className="foot-hint">{host ? (lobby.players.filter((p) => p.connected).length < 2 ? 'Waiting for another player' : !readyAll ? 'Waiting for everyone to get ready' : '') : (me?.ready ? 'Waiting for the host to start' : '')}</div>
       {host ? (
         <button className="btn primary wide big" disabled={lobby.players.filter((p) => p.connected).length < 2 || !readyAll} onClick={() => send('start')}>
-          <Icon name="die" size={28} color="#1a1d3b" /><span>Start game</span>
+          <Icon name="die" size={22} color="#1a1d3b" /><span>Start game</span>
         </button>
       ) : (
         <button className={`btn wide big ${me?.ready ? 'good' : 'primary'}`} onClick={() => send('ready', { ready: !me?.ready })}>
