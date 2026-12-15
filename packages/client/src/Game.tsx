@@ -296,15 +296,6 @@ export function Game() {
         </div>
         <div className="avatars">
           {pub.activeEvent && <EventChip id={pub.activeEvent.id} onLong={() => { setRulesFocus(pub.activeEvent!.id); setDrawer('rules'); }} />}
-          {(() => {
-            const iv = PACKS[pub.settings.pack as PackId]?.eventInterval ?? 0;
-            if (!iv || pub.phase === 'GAME_OVER' || pub.phase === 'EVENT_VOTE') return null;
-            const left = iv - (pub.round % iv);
-            const noneOut = !pub.pawns.some((w) => !w.gone && w.progress >= 1);
-            if (noneOut) return null;
-            const text = left === 1 ? 'Event vote next round' : `Event vote in ${left} rounds`;
-            return <span className="vote-chip" aria-label="next event vote"><Icon name="users" size={16} color="#c9a8ff" /><span>{text}</span></span>;
-          })()}
           {app.status === 'offline' && <span className="chip-off"><Icon name="wifioff" size={18} color="var(--accent)" /></span>}
         </div>
       </div>
