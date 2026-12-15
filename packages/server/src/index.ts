@@ -35,7 +35,8 @@ const httpServer = http.createServer(async (req, res) => {
   if (!fs.existsSync(dist)) { res.writeHead(404); res.end('client not built (run npm run build, or use npm run dev)'); return; }
   let file = path.join(dist, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
   if (!file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dist, 'index.html');
-  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream' });
+  const hashed = file.includes(`${path.sep}assets${path.sep}`);
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache' });
   fs.createReadStream(file).pipe(res);
 });
 
