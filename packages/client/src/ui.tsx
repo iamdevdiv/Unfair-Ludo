@@ -84,8 +84,8 @@ export function Avatar({ p, active, selectable, dim, timer, onTap, me, size = 40
 }
 
 /** one player in the roster strip above the board: shape, full name, card count, turn timer ring */
-export function PlayerChip({ p, active, selectable, threat, dim, timer, wait, onTap, me }: {
-  p: PublicPlayer; active: boolean; selectable?: boolean; threat?: boolean; dim?: boolean; me?: boolean;
+export function PlayerChip({ p, active, selectable, threat, dim, timer, wait, onTap, me, short }: {
+  short?: string; p: PublicPlayer; active: boolean; selectable?: boolean; threat?: boolean; dim?: boolean; me?: boolean;
   timer?: { id: number | string; ms: number; delay: number } | null; wait?: { id: number | string; ms: number; delay: number } | null; onTap?: () => void;
 }) {
   const color = COLORS[p.colorShape];
@@ -101,7 +101,7 @@ export function PlayerChip({ p, active, selectable, threat, dim, timer, wait, on
         <span className="pc-token"><Token shape={p.colorShape} size={R - 8} flat /></span>
       </span>
       <span className="pc-info">
-        <span className="pc-name">{p.name}</span>
+        <span className="pc-name">{short ?? p.name}</span>
         <span className="pc-meta">
           {p.handCount > 0 && <b className="av-cards"><i className="mini-card" />{p.handCount}</b>}
           {p.frozen && <Icon name="freeze" size={13} color="#7fd8ff" />}

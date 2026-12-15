@@ -91,7 +91,6 @@ export function Game() {
     seenChat.current = lastChat.id;
     const { id, from, name, text, t: sentAt } = lastChat;
     if (Math.abs(Date.now() - sentAt) > 6000) return; // history replayed on reconnect
-    if (from === playerId) return; // you already see your own message in the chat drawer
     const shape = players.find((p) => p.id === from)?.colorShape ?? 0;
     setStack((s) => {
       const next = [...s, { id, name, text, shape }];
@@ -266,7 +265,20 @@ export function Game() {
     bump((n) => n + 1);
   };
   const dieCls = !iAmActive ? 'faded' : canRoll ? 'pulse' : '';
-  const emojiTarget = emoji ? players.find((p) => p.id === emoji) : null;
+  // 5+ players: short names (first 4–5 letters) keep chips on one slim line; clashes get a digit
+  const shortNames: Record<string, string> = {};
+  if (players.length >= 5) {
+    const n = players.length >= 7 ? 4 : 5;
+    const seen: Record<string, number> = {};
+    for (const p of players) {
+      let s = [...p.name].slice(0, n).join('');
+      const k = s.toLowerCase();
+      seen[k] = (seen[k] ?? 0) + 1;
+      if (seen[k] > 1) s = [...s].slice(0, n - 1).join('') + seen[k];
+      shortNames[p.id] = s;
+    }
+  }
+  const emojiTarget = emoji ?players.find((p) => p.id === emoji) : null;
 
   return (
     <div className={`game ${liteOn ? 'lite' : ''} ${prefs.reduced === 'on' ? 'reduced' : ''}`} ref={rootRef}>
@@ -275,7 +287,7 @@ export function Game() {
       <div className="top">
         <div className={`roster n${players.length}`}>
           {(() => { const i = players.findIndex((p) => p.id === playerId); return i > 0 ? [...players.slice(i), ...players.slice(0, i)] : players; })().map((p) => (
-            <PlayerChip key={p.id} p={p} me={p.id === playerId}
+            <PlayerChip key={p.id} p={p} me={p.id === playerId} short={shortNames[p.id]}
               active={p.id === pub.activeId && pub.phase !== 'GAME_OVER'}
               selectable={avatarSelectable(p.id)} threat={!!pub.capture && pub.capture.options.some((o) => pub.pawns.find((w) => w.id === o)?.ownerId === p.id)} dim={!!mode && mode.spec.kind === 'player' && !avatarSelectable(p.id)}
               wait={tv && ((tv.kind === 'draft' && pub.draft?.waiting?.includes(p.id)) || (tv.kind === 'capture' && p.id === pub.activeId && p.id !== playerId)) ? { id: tv.id, ms: tv.ms, delay: tv.delay } : null}
@@ -298,7 +310,7 @@ export function Game() {
       </div>
 
       {/* ───── board ───── */}
-      <div className="board-area" onPointerDown={() => { if (director.busy) director.skip(); }}>
+      <div className="board-area">
         <Board
           pub={pub} shown={shown} viewerId={playerId}
           choices={choices} tiles={tiles}
