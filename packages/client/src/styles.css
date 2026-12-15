@@ -830,3 +830,8 @@ body { font-weight: 600; }
 .roster.n7 .pc-token, .roster.n8 .pc-token { width: 21px; height: 21px; }
 .roster.n7 .pc-ring > *, .roster.n8 .pc-ring > * { width: 26px !important; height: 26px !important; }
 .roster.n7 .pc-name, .roster.n8 .pc-name { font-size: 11.5px; }
+
+/* home: Create / Join tabs */
+.home-tabs { margin-top: 2px; }
+.home-tabs button span { font-size: 18px; }
+.tab-note { text-align: center; color: var(--ink-dim); font-size: 14px; line-height: 1.3; font-family: var(--display); font-weight: 600; }

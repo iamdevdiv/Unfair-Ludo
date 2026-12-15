@@ -16,6 +16,7 @@ export function Home() {
   const app = useApp();
   const [name, setName] = useState('');
   const [code, setCode] = useState(() => new URLSearchParams(location.search).get('room')?.toUpperCase().slice(0, 4) ?? '');
+  const [tab, setTab] = useState<'create' | 'join'>(() => (new URLSearchParams(location.search).get('room') ? 'join' : 'create'));
   const busy = app.status === 'connecting';
   const nm = name.trim().slice(0, 14);
   const remember = () => localStorage.setItem('unfairludo.name', nm);
@@ -26,17 +27,28 @@ export function Home() {
         <h1><span>UNFAIR</span><span className="l2">LUDO</span></h1>
       </div>
       <input className="field" value={name} maxLength={14} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="off" />
-      <button className="btn primary wide big" disabled={!nm || busy} onClick={() => { remember(); void createRoom(nm); }}>
-        <Icon name="plus" size={26} color="#1a1d3b" /><span>Create room</span>
-      </button>
-      <div className="or"><span /></div>
-      <div className="join-row">
-        <input className="field code" value={code} maxLength={4} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} placeholder="ABCD" autoCapitalize="characters" />
-        <button className={`btn wide big ${nm && code.length === 4 && !busy ? 'primary' : ''}`} disabled={!nm || code.length !== 4 || busy} onClick={() => { remember(); void joinRoom(code, nm); }}>
-          <Icon name="users" size={26} /><span>Join</span>
-        </button>
+      <div className="seg home-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'create'} className={tab === 'create' ? 'on' : ''} onClick={() => setTab('create')}><Icon name="plus" size={20} /><span>Create</span></button>
+        <button role="tab" aria-selected={tab === 'join'} className={tab === 'join' ? 'on' : ''} onClick={() => setTab('join')}><Icon name="users" size={20} /><span>Join</span></button>
       </div>
-      {!nm || code.length !== 4 ? <div className="hint">{!nm ? 'Type your name first' : 'Enter the 4-letter room code'}</div> : null}
+      {tab === 'create' ? (
+        <>
+          <div className="tab-note">Start a new game and share the room code with your friends.</div>
+          <button className="btn primary wide big" disabled={!nm || busy} onClick={() => { remember(); void createRoom(nm); }}>
+            <Icon name="plus" size={26} color="#1a1d3b" /><span>Create room</span>
+          </button>
+          {!nm ? <div className="hint">Type your name first</div> : null}
+        </>
+      ) : (
+        <>
+          <div className="tab-note">Got a code from a friend? Enter it to jump in.</div>
+          <input className="field code" value={code} maxLength={4} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} placeholder="ABCD" autoCapitalize="characters" />
+          <button className={`btn wide big ${nm && code.length === 4 && !busy ? 'primary' : ''}`} disabled={!nm || code.length !== 4 || busy} onClick={() => { remember(); void joinRoom(code, nm); }}>
+            <Icon name="users" size={26} /><span>Join room</span>
+          </button>
+          {!nm || code.length !== 4 ? <div className="hint">{!nm ? 'Type your name first' : 'Enter the 4-letter room code'}</div> : null}
+        </>
+      )}
       {app.error && <div className="err"><Icon name="nomove" size={20} color="var(--bad)" /> {app.error}</div>}
     </div>
   );
