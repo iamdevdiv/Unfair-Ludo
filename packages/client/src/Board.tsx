@@ -1,0 +1,350 @@
+import { memo, useMemo, useRef } from 'react';
+import { isCardTile, type PublicState } from '@ludo/engine';
+import { buildGeo, pawnXY, tileKeyFor, type Geo, type XY } from './geometry';
+import { COLORS, DARK, ShapeGlyph } from './shapes';
+import type { Shown } from './director';
+
+const STAR = (() => {
+  const pts: string[] = [];
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? 0.34 : 0.15;
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    pts.push(`${(r * Math.cos(a)).toFixed(3)},${(r * Math.sin(a)).toFixed(3)}`);
+  }
+  return `M${pts.join('L')}Z`;
+})();
+
+interface SeatInfo { wedge: number; shape: number }
+
+/** static layer: never re-renders while pawns hop */
+const Tiles = memo(function Tiles({ geo, seats }: { geo: Geo; seats: SeatInfo[] }) {
+  const byWedge = new Map(seats.map((s) => [s.wedge, s.shape]));
+  const wedges = Array.from({ length: geo.A }, (_, w) => w);
+  return (
+    <g>
+      <defs>
+        <radialGradient id="bd-felt" cx="50%" cy="45%" r="75%">
+          <stop offset="0" stopColor="#2e3680" /><stop offset="1" stopColor="#151943" />
+        </radialGradient>
+        <linearGradient id="bd-arm" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#3a4296" /><stop offset="1" stopColor="#2a3176" />
+        </linearGradient>
+        {wedges.map((w) => {
+          const sh = byWedge.get(w);
+          const col = sh === undefined ? '#58608f' : COLORS[sh];
+          return (
+            <radialGradient key={`g${w}`} id={`bd-base${w}`} cx="45%" cy="40%" r="70%">
+              <stop offset="0" stopColor={col} stopOpacity={0.55} /><stop offset="1" stopColor={col} stopOpacity={0.14} />
+            </radialGradient>
+          );
+        })}
+      </defs>
+      <polygon points={geo.outer} fill="url(#bd-felt)" stroke="#4d56b8" strokeWidth={0.55} strokeLinejoin="round" />
+      <polygon points={geo.outer} fill="none" stroke="#0b0d28" strokeWidth={0.16} strokeLinejoin="round" transform="scale(.975)" opacity={0.7} />
+      <polygon points={geo.outer} fill="none" stroke="#fff" strokeWidth={0.1} strokeLinejoin="round" transform="scale(.995)" opacity={0.18} />
+      <polygon points={geo.center} fill="#222863" stroke="#0b0d28" strokeWidth={0.2} strokeLinejoin="round" />
+      {wedges.map((w) => {
+        const sh = byWedge.get(w);
+        return <polygon key={`ct${w}`} points={geo.centerTris[w]} fill={sh === undefined ? '#3a3f73' : COLORS[sh]} opacity={sh === undefined ? 0.35 : 0.95} stroke="#0b0d28" strokeOpacity={0.6} strokeWidth={0.1} strokeLinejoin="round" />;
+      })}
+      <circle r={0.78} fill="#fff8e8" stroke="#0b0d28" strokeWidth={0.14} />
+      <path d={STAR} fill="var(--star)" stroke="#b8791a" strokeWidth={0.05} transform="scale(1.7)" />
+      {wedges.map((w) => {
+        const sh = byWedge.get(w);
+        const b = geo.bases[w];
+        const col = sh === undefined ? '#58608f' : COLORS[sh];
+        return (
+          <g key={`base${w}`} opacity={sh === undefined ? 0.4 : 1}>
+            <path d={roundPoly(b.poly, 0.9)} fill={col} fillOpacity={sh === undefined ? 0.05 : 0.2} stroke={col} strokeOpacity={0.55} strokeWidth={0.1} />
+            {sh !== undefined && b.slots.map((s, i) => (
+              <g key={i}>
+                <circle cx={s.x} cy={s.y} r={0.62} fill="#0b0d28" fillOpacity={0.55} />
+                <circle cx={s.x} cy={s.y} r={0.54} fill="#0b0d28" fillOpacity={0.5} stroke={col} strokeOpacity={0.7} strokeWidth={0.09} />
+              </g>
+            ))}
+          </g>
+        );
+      })}
+      {geo.tiles.map((t, i) => {
+        const sh = t.start ? byWedge.get(i / 13) : undefined;
+        return (
+          <g key={i} transform={`translate(${t.x.toFixed(3)} ${t.y.toFixed(3)}) rotate(${t.rot.toFixed(1)})`}>
+            <rect x={-0.47} y={-0.4} width={0.94} height={0.94} rx={0.17} fill="#0b0d28" opacity={0.55} />
+            <rect x={-0.47} y={-0.47} width={0.94} height={0.94} rx={0.17} fill={sh !== undefined ? DARK[sh] : isCardTile(i) ? '#7a56c9' : '#c9bd9f'} />
+            <rect x={-0.47} y={-0.47} width={0.94} height={0.84} rx={0.17} fill={sh !== undefined ? COLORS[sh] : isCardTile(i) ? '#cdb6ff' : t.safe ? '#ffe9a6' : '#f6efdf'} />
+            <rect x={-0.38} y={-0.4} width={0.76} height={0.22} rx={0.1} fill="#fff" opacity={sh !== undefined ? 0.28 : 0.7} />
+            {t.safe && !t.start && <path d={STAR} fill="var(--star)" stroke="#b8791a" strokeWidth={0.04} transform={`translate(0 -0.04) rotate(${(-t.rot).toFixed(1)})`} />}
+            {isCardTile(i) && !t.safe && (
+              <g transform={`translate(0 -0.04) rotate(${(-t.rot - 12).toFixed(1)})`}>
+                <rect x={-0.15} y={-0.23} width={0.3} height={0.46} rx={0.06} fill="#fff" stroke="#5b3aa8" strokeWidth={0.05} />
+                <path d="M-0.04,0.06L0,-0.1L0.04,0.06Z M-0.07,0.1h0.14" fill="#5b3aa8" stroke="#5b3aa8" strokeWidth={0.04} strokeLinejoin="round" />
+              </g>
+            )}
+            {t.start && <path d={STAR} fill="#fff" fillOpacity={0.95} transform={`translate(0 -0.04) rotate(${(-t.rot).toFixed(1)})`} />}
+          </g>
+        );
+      })}
+      {wedges.map((w) => {
+        const sh = byWedge.get(w);
+        return geo.lanes[w].map((p, k) => (
+          <g key={`l${w}.${k}`} transform={`rotate(${geo.lanesRot[w]} ${p.x} ${p.y})`}>
+            <rect x={p.x - 0.47} y={p.y - 0.47} width={0.94} height={0.94} rx={0.17} fill={sh === undefined ? '#3a4072' : DARK[sh]} opacity={sh === undefined ? 0.4 : 1} />
+            <rect x={p.x - 0.47} y={p.y - 0.47} width={0.94} height={0.84} rx={0.17} fill={sh === undefined ? '#4a507f' : COLORS[sh]} fillOpacity={sh === undefined ? 0.3 : 0.5 + k * 0.1} />
+            {sh !== undefined && <path d={`M${p.x + 0.14},${p.y - 0.16}L${p.x - 0.12},${p.y - 0.04}L${p.x + 0.14},${p.y + 0.1}`} fill="none" stroke="#fff" strokeOpacity={0.55} strokeWidth={0.09} strokeLinecap="round" strokeLinejoin="round" />}
+          </g>
+        ));
+      })}
+      {geo.tiles.map((t, i) => <circle key={`a${i}`} data-anchor={`tile:${i}`} cx={t.x} cy={t.y} r={0.02} fill="none" />)}
+    </g>
+  );
+});
+
+export interface Choice { ids: string[] }
+export interface BoardProps {
+  pub: PublicState;
+  shown: Shown;
+  viewerId: string;
+  /** pawn choices (each = equivalent pawns) the player may tap right now */
+  choices?: string[][];
+  /** tile choices (Mine) */
+  tiles?: number[];
+  selected?: string[];
+  selectedTile?: number | null;
+  mineTile?: number | null;
+  onPickChoice?: (idx: number) => void;
+  onAmbiguous?: (idxs: number[]) => void;
+  onPickTile?: (tile: number) => void;
+  onTapEmpty?: () => void;
+  /** the active player's turn timer, drawn as a draining line around their base */
+  turnTimer?: { id: number | string; ms: number; of?: number; delay: number; hold?: number; wait?: boolean } | null;
+  /** avatar (or anything) rendered just outside each player's base */
+  renderSeat?: (playerId: string, top: boolean) => React.ReactNode;
+}
+
+interface Item { id: string; ownerId: string; shape: number; x: number; y: number; s: number; k: number; shield: number; ms: number; hop: number; fly: boolean }
+
+const OFFS: Record<number, [number, number][]> = {
+  2: [[-0.2, -0.08], [0.2, 0.08]],
+  3: [[0, -0.24], [-0.24, 0.17], [0.24, 0.17]],
+  4: [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]],
+};
+
+/** Draining line around the active base. The CSS delay is frozen per timer id: a changing delay re-times a running animation and makes it jump. */
+function BaseTimer({ d, t }: { d: string; t: { id: number | string; ms: number; of?: number; delay: number; hold?: number; wait?: boolean } }) {
+  // start offset (delay minus time already spent) is frozen per timer id: every snapshot re-sends a smaller `ms`, and re-timing a running animation makes it jump
+  // If the new timer is only shown after its start (the director was still playing animations), do not start the line partly drained:
+  // start it full and run it a little faster so it still ends exactly when the server's does.
+  const timing = useMemo(() => {
+    const of = t.of ?? t.ms, late = Math.max(0, -t.delay);
+    const used = of - t.ms > 400 ? of - t.ms : 0; // a card-resumed clock really is partly used; a few hundred ms is only the snapshot's age, so a new turn always starts full
+    return { delay: Math.max(0, t.delay) - used, dur: Math.max(1, of - late) };
+  }, [t.id, !!t.wait]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the line stays full while the roll / move animations are still playing, then drains (the compression above catches it up)
+  if (t.wait) return <path d={d} pathLength={100} fill="none" stroke="var(--accent)" strokeWidth={0.34} strokeLinecap="round" strokeDasharray="100 300" />;
+  if (t.hold !== undefined) return <path d={d} pathLength={100} fill="none" stroke="var(--accent)" strokeWidth={0.34} strokeLinecap="round" strokeDasharray={`${Math.max(0, t.hold * 100)} 300`} opacity={t.hold > 0.004 ? 1 : 0} />;
+  return (
+    <path key={t.id} className="base-timer" d={d} pathLength={100} fill="none" stroke="var(--accent)" strokeWidth={0.34} strokeLinecap="round"
+      style={{ ['--d' as any]: `${timing.dur}ms`, ['--delay' as any]: `${timing.delay}ms` }} />
+  );
+}
+
+/** polygon with rounded corners as an SVG path */
+function roundPoly(pts: XY[], rad: number): string {
+  const n = pts.length;
+  let d = '';
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[(i + n - 1) % n], p1 = pts[i], p2 = pts[(i + 1) % n];
+    const l1 = Math.hypot(p1.x - p0.x, p1.y - p0.y), l2 = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    const r1 = Math.min(rad, l1 / 2.2), r2 = Math.min(rad, l2 / 2.2);
+    const a = { x: p1.x + ((p0.x - p1.x) / l1) * r1, y: p1.y + ((p0.y - p1.y) / l1) * r1 };
+    const b = { x: p1.x + ((p2.x - p1.x) / l2) * r2, y: p1.y + ((p2.y - p1.y) / l2) * r2 };
+    d += `${i ? 'L' : 'M'}${a.x.toFixed(3)},${a.y.toFixed(3)}Q${p1.x.toFixed(3)},${p1.y.toFixed(3)} ${b.x.toFixed(3)},${b.y.toFixed(3)}`;
+  }
+  return d + 'Z';
+}
+/** Outline for the turn timer: counter-clockwise from the middle of the top-most edge, so the line drains clockwise from the top
+ *  and every screen starts in the same place (the board is rotated per viewer, so the polygon's own vertex order is not stable). */
+function timerPoly(pts: XY[], rad: number): string {
+  const n = pts.length;
+  let area = 0;
+  for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % n]; area += a.x * b.y - b.x * a.y; }
+  const ccw = area > 0 ? pts.slice().reverse() : pts.slice(); // y is down: positive sum = clockwise on screen
+  let best = 0, by = Infinity, bx = 0;
+  const cx = ccw.reduce((t, q) => t + q.x, 0) / n;
+  for (let i = 0; i < n; i++) {
+    const a = ccw[i], b = ccw[(i + 1) % n], my = (a.y + b.y) / 2, mx = (a.x + b.x) / 2;
+    if (my < by - 0.05 || (Math.abs(my - by) <= 0.05 && Math.abs(mx - cx) < Math.abs(bx - cx))) { best = i; by = my; bx = mx; }
+  }
+  const q = ccw.map((_, i) => ccw[(best + 1 + i) % n]); // last edge of q is the chosen edge
+  const mid = { x: (q[n - 1].x + q[0].x) / 2, y: (q[n - 1].y + q[0].y) / 2 };
+  let d = `M${mid.x.toFixed(3)},${mid.y.toFixed(3)}`;
+  for (let i = 0; i < n; i++) {
+    const p0 = q[(i + n - 1) % n], p1 = q[i], p2 = q[(i + 1) % n];
+    const l1 = Math.hypot(p1.x - p0.x, p1.y - p0.y), l2 = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    const r1 = Math.min(rad, l1 / 2.2), r2 = Math.min(rad, l2 / 2.2);
+    const a = { x: p1.x + ((p0.x - p1.x) / l1) * r1, y: p1.y + ((p0.y - p1.y) / l1) * r1 };
+    const b = { x: p1.x + ((p2.x - p1.x) / l2) * r2, y: p1.y + ((p2.y - p1.y) / l2) * r2 };
+    d += `L${a.x.toFixed(3)},${a.y.toFixed(3)}Q${p1.x.toFixed(3)},${p1.y.toFixed(3)} ${b.x.toFixed(3)},${b.y.toFixed(3)}`;
+  }
+  return d + 'Z';
+}
+/** shrink a polygon toward a point by a fixed distance (good enough for these convex shapes) */
+function insetPoly(pts: XY[], cx: number, cy: number, by: number): XY[] {
+  return pts.map((p) => { const l = Math.hypot(p.x - cx, p.y - cy) || 1; const k = Math.max(0.2, (l - by * 1.6) / l); return { x: cx + (p.x - cx) * k, y: cy + (p.y - cy) * k }; });
+}
+const SEAT_PUSH = 1.9; // units beyond the base rim, pointing away from the centre
+const SEAT_R = 1.6; // keep seat avatars inside the board by this much (units)
+
+export function Board(p: BoardProps) {
+  const { pub, shown, viewerId } = p;
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const me = pub.players.find((q) => q.id === viewerId);
+  const viewerWedge = me?.wedge ?? pub.players[0]?.wedge ?? 0;
+  const geo = useMemo(() => {
+    const g = buildGeo(pub.arms, viewerWedge);
+    if (!p.renderSeat) return g;
+    const pad = 2.6; // room above/below for seat avatars; width stays the board's full width
+    return { ...g, vb: { ...g.vb, y: g.vb.y - pad, h: g.vb.h + pad * 2 } };
+  }, [pub.arms, viewerWedge, !!p.renderSeat]);
+  const seats = useMemo<SeatInfo[]>(() => pub.players.map((q) => ({ wedge: q.wedge, shape: q.colorShape })), [pub.players.map((q) => q.wedge + ':' + q.colorShape).join()]);
+  const byId = useMemo(() => new Map(pub.players.map((q) => [q.id, q])), [pub.players]);
+
+  // ── layout of all pawns ──
+  const items: Item[] = [];
+  const groups = new Map<string, Item[]>();
+  for (const pw of pub.pawns) {
+    if (pw.gone) continue;
+    const owner = byId.get(pw.ownerId)!;
+    const sp = shown.pawns[pw.id] ?? { progress: pw.progress, ms: 0, hop: 0, shield: pw.shield, fly: false };
+    const k = Number(pw.id.split(':')[1] ?? 0);
+    const pos = pawnXY(geo, owner.wedge, sp.progress, k, 13 * owner.wedge);
+    const it: Item = { id: pw.id, ownerId: pw.ownerId, shape: owner.colorShape, x: pos.x, y: pos.y, s: sp.progress >= geo.T + 5 ? 0.62 : 1, k, shield: sp.shield, ms: sp.ms, hop: sp.hop, fly: sp.fly };
+    items.push(it);
+    const key = tileKeyFor(geo, owner.wedge, sp.progress, 13 * owner.wedge);
+    if (!key.startsWith('b') && !key.startsWith('f')) {
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(it);
+    }
+  }
+  for (const [key, g] of groups) {
+    if (g.length < 2) continue;
+    g.sort((a, b) => (a.ownerId + a.id < b.ownerId + b.id ? -1 : 1));
+    const offs = OFFS[Math.min(4, g.length)];
+    g.forEach((it, i) => {
+      const o = offs[i % offs.length];
+      it.x += o[0]; it.y += o[1];
+      it.s = g.length === 2 ? 0.8 : 0.7;
+    });
+  }
+
+  const selectableIds = new Set((p.choices ?? []).flat());
+  const choosing = selectableIds.size > 0 || (p.tiles?.length ?? 0) > 0;
+  items.sort((a, b) => Number(selectableIds.has(a.id)) - Number(selectableIds.has(b.id)));
+  const selSet = new Set(p.selected ?? []);
+
+  // ── tap resolution (forgiving: nearest within 28px; 2+ distinct choices => picker) ──
+  const onPointerUp = (ev: React.PointerEvent) => {
+    const el = wrapRef.current;
+    if (!el || (!p.choices?.length && !p.tiles?.length)) { p.onTapEmpty?.(); return; }
+    const svg = el.querySelector('svg')!;
+    const r = svg.getBoundingClientRect();
+    const sc = Math.min(r.width / geo.vb.w, r.height / geo.vb.h);
+    const ox = r.left + (r.width - geo.vb.w * sc) / 2 - geo.vb.x * sc;
+    const oy = r.top + (r.height - geo.vb.h * sc) / 2 - geo.vb.y * sc;
+    const cx = ev.clientX, cy = ev.clientY;
+    const dist = (q: XY) => Math.hypot(ox + q.x * sc - cx, oy + q.y * sc - cy);
+    if (p.choices?.length) {
+      const near: number[] = [];
+      p.choices.forEach((ids, idx) => {
+        const d = Math.min(...ids.map((id) => { const it = items.find((i) => i.id === id); return it ? dist(it) : 1e9; }));
+        if (d <= 28) near.push(idx);
+      });
+      if (near.length === 1) { p.onPickChoice?.(near[0]); return; }
+      if (near.length > 1) { p.onAmbiguous?.(near); return; }
+    }
+    if (p.tiles?.length) {
+      let best = -1, bd = 28;
+      for (const t of p.tiles) { const d = dist(geo.tiles[t]); if (d < bd) { bd = d; best = t; } }
+      if (best >= 0) { p.onPickTile?.(best); return; }
+    }
+    p.onTapEmpty?.();
+  };
+
+  const activeOwner = byId.get(pub.activeId);
+
+  // ── seat avatars sit on the outer rim of their own base (inside the board, so it keeps the full width) ──
+  const vb = geo.vb;
+  const seatPos = pub.players.map((q) => {
+    const b = geo.bases[q.wedge];
+    const dd = b.r + SEAT_PUSH;
+    let x = b.cx + Math.cos(b.ang) * dd, y = b.cy + Math.sin(b.ang) * dd;
+    x = Math.min(vb.x + vb.w - SEAT_R, Math.max(vb.x + SEAT_R, x));
+    y = Math.min(vb.y + vb.h - SEAT_R, Math.max(vb.y + SEAT_R, y));
+    return { id: q.id, x, y, side: false };
+  });
+
+  return (
+    <div className={`board ${choosing ? 'choosing' : ''}`} onPointerUp={onPointerUp}>
+     <div ref={wrapRef} className="board-fit" style={{ ['--ratio' as any]: vb.w / vb.h }}>
+      <svg viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label="board">
+        <Tiles geo={geo} seats={seats} />
+        {pub.players.map((q) => { const b = geo.bases[q.wedge]; return <circle key={`ba${q.id}`} data-anchor={`base:${q.id}`} cx={b.cx} cy={b.cy} r={b.r * 0.7} fill="none" pointerEvents="none" />; })}
+        {activeOwner && pub.phase !== 'GAME_OVER' && (() => {
+          const b = geo.bases[activeOwner.wedge];
+          const d = timerPoly(b.poly, 0.9);
+          const t = p.turnTimer;
+          return (
+            <g pointerEvents="none">
+              <path d={d} fill="none" stroke="var(--accent)" strokeWidth={0.3} opacity={t ? 0.28 : 0.95} />
+              {t && <BaseTimer d={d} t={t} />}
+            </g>
+          );
+        })()}
+        {p.tiles?.map((t) => (
+          <g key={`ts${t}`} transform={`translate(${geo.tiles[t].x} ${geo.tiles[t].y})`}>
+            <circle className="halo" r={0.46} fill="var(--accent)" fillOpacity={0.18} stroke="var(--accent)" strokeWidth={0.1} />
+          </g>
+        ))}
+        {p.selectedTile != null && (
+          <g transform={`translate(${geo.tiles[p.selectedTile].x} ${geo.tiles[p.selectedTile].y})`}>
+            <circle r={0.56} fill="none" stroke="#fff" strokeWidth={0.14} />
+            <circle r={0.2} fill="#ff4d5e" />
+          </g>
+        )}
+        {p.mineTile != null && p.selectedTile !== p.mineTile && (
+          <g transform={`translate(${geo.tiles[p.mineTile].x} ${geo.tiles[p.mineTile].y})`}>
+            <circle r={0.3} fill="#0d0f22" stroke="#ff4d5e" strokeWidth={0.08} />
+            <path d="M0,-0.46V-0.3M-0.44,0H-0.3M0.44,0H0.3M0,0.46V0.3" stroke="#ff4d5e" strokeWidth={0.08} strokeLinecap="round" />
+            <circle r={0.1} fill="#ff4d5e" />
+          </g>
+        )}
+        {items.map((it) => {
+          const sel = selectableIds.has(it.id);
+          const cls = ['pawn', sel ? 'sel' : '', choosing && !sel ? 'dim' : '', it.fly ? 'fly' : '', selSet.has(it.id) ? 'picked' : ''].join(' ');
+          const r = 0.4 * it.s;
+          return (
+            <g key={it.id} className={cls} data-anchor={`pawn:${it.id}`}
+              style={{ transform: `translate(${it.x.toFixed(3)}px, ${it.y.toFixed(3)}px)`, transition: `transform ${it.ms}ms var(--ease-pawn)` }}>
+              <g key={it.hop} className={it.hop > 0 && it.ms > 0 && !it.fly ? 'p-in hop' : 'p-in'} style={it.fly ? { animationDuration: `${it.ms}ms` } : undefined}>
+                {sel && <circle className="halo" r={0.66} fill="var(--accent)" fillOpacity={0.22} stroke="var(--accent)" strokeWidth={0.1} />}
+                {selSet.has(it.id) && <circle r={0.7} fill="none" stroke="#fff" strokeWidth={0.12} strokeDasharray="0.3 0.18" />}
+                {it.shield > 0 && (
+                  <g>
+                    <circle r={0.62} fill="#2fd07b" fillOpacity={0.22} stroke="#7dffb6" strokeWidth={0.1} />
+                    <circle cx={-0.12} cy={-0.78} r={0.07} fill="#7dffb6" />
+                    {it.shield > 1 && <circle cx={0.12} cy={-0.78} r={0.07} fill="#7dffb6" />}
+                  </g>
+                )}
+                <ShapeGlyph shape={it.shape} r={r} />
+              </g>
+            </g>
+          );
+        })}
+      </svg>
+      {p.renderSeat && seatPos.map((s) => (
+        <div key={s.id} className="seat" style={{ left: `${((s.x - vb.x) / vb.w) * 100}%`, top: `${((s.y - vb.y) / vb.h) * 100}%` }}>{p.renderSeat!(s.id, s.y < 0)}</div>
+      ))}
+     </div>
+    </div>
+  );
+}

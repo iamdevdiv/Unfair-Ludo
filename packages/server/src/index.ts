@@ -1,0 +1,46 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Server, matchMaker } from '@colyseus/core';
+import { WebSocketTransport } from '@colyseus/ws-transport';
+import { LudoRoom, codeToRoom } from './room';
+
+const PORT = Number(process.env.PORT ?? 2567);
+const here = path.dirname(fileURLToPath(import.meta.url));
+const dist = path.resolve(here, '../../client/dist');
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
+  '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2',
+};
+
+const httpServer = http.createServer(async (req, res) => {
+  const url = new URL(req.url ?? '/', 'http://x');
+  const cors = { 'Access-Control-Allow-Origin': '*' };
+  const m = url.pathname.match(/^\/api\/room\/([A-Za-z]{4})$/);
+  if (m) {
+    const code = m[1].toUpperCase();
+    const roomId = codeToRoom.get(code);
+    let body: any = null;
+    if (roomId) {
+      const rooms = await matchMaker.query({ roomId });
+      const r = rooms[0];
+      if (r) body = { roomId, clients: r.clients, maxClients: r.maxClients };
+    }
+    res.writeHead(body ? 200 : 404, { ...cors, 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(body ?? { error: 'not_found' }));
+    return;
+  }
+  if (!fs.existsSync(dist)) { res.writeHead(404); res.end('client not built (run npm run build, or use npm run dev)'); return; }
+  let file = path.join(dist, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
+  if (!file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dist, 'index.html');
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream' });
+  fs.createReadStream(file).pipe(res);
+});
+
+const gameServer = new Server({
+  transport: new WebSocketTransport({ server: httpServer, maxPayload: 16 * 1024 }),
+});
+gameServer.define('ludo', LudoRoom);
+gameServer.listen(PORT, '0.0.0.0').then(() => console.log(`Unfair Ludo server on :${PORT}`));
