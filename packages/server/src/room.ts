@@ -13,7 +13,7 @@ function makeCode(): string {
   for (let tries = 0; tries < 200; tries++) {
     let c = '';
     for (let i = 0; i < 4; i++) c += ROOM_LETTERS[Math.floor(cryptoRng.next() * ROOM_LETTERS.length)];
-    if (!codeToRoom.has(c)) return c;
+    if (c !== 'KCIR' && !codeToRoom.has(c)) return c; // KCIR is reserved: the client sends it to a rickroll
   }
   throw new Error('no room codes left');
 }

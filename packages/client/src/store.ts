@@ -153,7 +153,16 @@ export async function createRoom(name: string) {
   try { attach(await client.create('ludo', { name })); } catch (e) { setState({ status: 'idle', error: readable(e) }); }
 }
 
+const RICKROLL = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+/** KCIR is never handed out as a room code; anyone who opens or types it gets rickrolled */
+export function trollCode(code: string | null | undefined): boolean {
+  if ((code ?? '').toUpperCase() !== 'KCIR') return false;
+  location.href = RICKROLL;
+  return true;
+}
+
 export async function joinRoom(code: string, name: string) {
+  if (trollCode(code)) return;
   setState({ status: 'connecting', error: null });
   leaving = false;
   try {

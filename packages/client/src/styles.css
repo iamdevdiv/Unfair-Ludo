@@ -100,7 +100,6 @@ input { font-family: inherit; color: inherit; user-select: text; -webkit-user-se
 .pawn .p-in.hop { animation: hop .13s var(--ease-out); }
 .pawn.fly .p-in { animation: fly .52s var(--ease-pawn); }
 .pawn.sel .p-in { animation: pulse 1.2s ease-in-out infinite; }
-.board.choosing .pawn.dim { opacity: .32; transition: opacity .2s; }
 .halo { transform-box: fill-box; transform-origin: center; animation: halo 1.2s ease-in-out infinite; }
 @keyframes hop { 0% { transform: translateY(0) scale(1); } 45% { transform: translateY(-.3px) scale(1.2); } 100% { transform: translateY(0) scale(1); } }
 @keyframes fly { 0% { transform: scale(1); } 50% { transform: scale(1.55); } 100% { transform: scale(1); } }
@@ -847,3 +846,38 @@ body { font-weight: 600; }
 .rejoin { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 16px; background: var(--surface-2); font-weight: 700; }
 .rejoin span { flex: 1; }
 .rejoin .btn { min-height: 38px; }
+
+/* name plates: card pips and the draft/capture wait line */
+.pip-in { transform-box: fill-box; transform-origin: center; animation: pipIn .35s var(--ease-out) both; }
+.pip-out { animation: pipOut .5s ease-out both; }
+@keyframes pipIn { from { transform: scale(0.2); opacity: 0; } 60% { transform: scale(1.5); } to { transform: scale(1); opacity: .95; } }
+@keyframes pipOut { from { fill-opacity: .95; } to { fill-opacity: .15; } }
+.plate-wait { transform-box: fill-box; transform-origin: left center; animation: tbar var(--d) linear var(--delay) both; }
+
+/* ───── layout: rules / notices / settings on top, react · die · chat at the bottom ───── */
+.top:not(.face) { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 56px; padding: calc(6px + env(safe-area-inset-top)) 10px 4px; }
+.top-mid { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; height: 46px; }
+.top .toast { top: calc(50% - 23px + env(safe-area-inset-top) / 2); max-width: calc(100% - 120px); }
+.top .toast:has(.toast-text) { max-width: calc(100% - 120px); height: 46px; }
+.top .toast-text { font-size: 18px; overflow: hidden; text-overflow: ellipsis; }
+.top .wait-toast .toast-text { font-size: 16px; }
+.die-row { position: relative; grid-template-columns: 1fr auto 1fr; }
+.die-row .mode-text { bottom: calc(100% - 6px); z-index: 5; }
+.react-wrap { position: relative; }
+.react-wrap .react-pop { left: 0; right: auto; }
+
+/* vote sheet: equal space above and below the title; chat-bubble pawn centred on the text */
+.sheet.vote .sheet-top:empty { display: none; }
+.sheet.vote .sheet-title.vote-title { margin-bottom: 14px; }
+.cb-text svg { vertical-align: middle; }
+.cbub { padding: 6px 8px 5px; }
+/* tail on the newest bubble, pointing down at the chat button */
+.cbub { position: relative; }
+.cbub:last-child::after { content: ""; position: absolute; right: 16px; bottom: -7px; width: 16px; height: 8px; background: #fff8e8; clip-path: path('M0 0 H16 L10.2 6.4 Q8 8.6 5.8 6.4 Z'); filter: drop-shadow(0 2px 0 #0006); }
+/* vote sheet: the timer sits on the title's row */
+.sheet.vote { position: relative; }
+.sheet.vote .sheet-top { position: absolute; left: 16px; top: 14px; min-height: 0; margin: 0; height: 30px; }
+.sheet.vote .sheet-title.vote-title { min-height: 30px; align-items: center; }
+
+/* hand cards: room for each card's highlight ring */
+.hand { gap: 14px; }

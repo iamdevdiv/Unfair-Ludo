@@ -17,6 +17,8 @@ export interface Geo {
   lanes: XY[][];        // [wedge][0..4]  (progress T..T+4)
   lanesRot: number[];
   finish: XY[][];       // [wedge][pawn k]
+  /** name plate per base: sits OUTSIDE the board border, parallel to the edge next to the base */
+  tags: { x: number; y: number; rot: number; w: number; h: number }[];
   bases: { cx: number; cy: number; r: number; slots: XY[]; ang: number; poly: XY[] }[]; // [wedge]
   outer: string;
   center: string;
@@ -157,8 +159,32 @@ export function buildGeo(A: number, viewerWedge: number): Geo {
   });
   const xs = verts.map((p) => p.x), ys = verts.map((p) => p.y);
   const pad = 0.28;
-  const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
-  const geo: Geo = { A, T, ap, Ap, vb: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, phi, tiles, lanes, lanesRot, finish, bases, outer, center, centerTris, rb };
+  let x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
+  // name plates: outside the border, along the edge next to each base. Of the two edges at a corner, take the one that needs less extra room.
+  const TW = A >= 5 ? 3.6 : 4.8, TH = A >= 5 ? 1.0 : 1.2, OFF = 0.55 + TH / 2;
+  const area = (b: number[]) => (b[1] - b[0]) * (b[3] - b[2]);
+  const tags = Array.from({ length: A }, (_, w) => {
+    let best: { x: number; y: number; rot: number; w: number; h: number; box: number[]; cost: number } | null = null;
+    for (const j of [w, (w + 1) % A]) {
+      const mid = { x: Ap * Math.cos(phi[j]), y: Ap * Math.sin(phi[j]) };
+      const v = verts[w];
+      const nx = Math.cos(phi[j]), ny = Math.sin(phi[j]);
+      const el = Math.hypot(mid.x - v.x, mid.y - v.y) || 1, k = (TW / 2 + 0.2) / el; // the plate's end sits at the board corner
+      const x = v.x + (mid.x - v.x) * k + nx * OFF, y = v.y + (mid.y - v.y) * k + ny * OFF;
+      let rot = ((phi[j] + Math.PI / 2) * 180) / Math.PI;
+      rot = ((rot % 360) + 360) % 360;
+      if (rot > 90 && rot <= 270) rot -= 180; else if (rot > 270) rot -= 360;
+      const c = Math.cos((rot * Math.PI) / 180), s = Math.sin((rot * Math.PI) / 180);
+      const hx = Math.abs(c) * TW / 2 + Math.abs(s) * TH / 2, hy = Math.abs(s) * TW / 2 + Math.abs(c) * TH / 2;
+      const box = [x - hx - 0.15, x + hx + 0.15, y - hy - 0.15, y + hy + 0.15];
+      const u = [Math.min(x0, box[0]), Math.max(x1, box[1]), Math.min(y0, box[2]), Math.max(y1, box[3])];
+      const cost = area(u) + Math.abs(rot) * 0.01;
+      if (!best || cost < best.cost) best = { x, y, rot, w: TW, h: TH, box, cost };
+    }
+    return best!;
+  });
+  for (const t of tags) { x0 = Math.min(x0, t.box[0]); x1 = Math.max(x1, t.box[1]); y0 = Math.min(y0, t.box[2]); y1 = Math.max(y1, t.box[3]); }
+  const geo: Geo = { A, T, ap, Ap, vb: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, tags: tags.map(({ x, y, rot, w, h }) => ({ x, y, rot, w, h })), phi, tiles, lanes, lanesRot, finish, bases, outer, center, centerTris, rb };
   cache.set(key, geo);
   return geo;
 }

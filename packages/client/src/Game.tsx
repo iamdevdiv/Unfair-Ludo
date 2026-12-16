@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { CARDS, EMOJIS, EVENT_NAMES, PACKS, type CardId, type PackId, type TargetSpec } from '@ludo/engine';
+import { CARDS, EMOJIS, EVENT_NAMES, PACKS, type CardId, type PackId, type PublicState, type TargetSpec } from '@ludo/engine';
 import { Board } from './Board';
 import { DieView } from './Die';
 import { FxLayer } from './FxLayer';
 import { Icon } from './icons';
-import { Avatar, PlayerChip, CardArt, Pips, TimerPie, TimerBar } from './ui';
+import { Avatar, CardArt, Pips, TimerPie, TimerBar } from './ui';
 import { DraftOverlay, EmojiRing, GameOver, PickRow, Presence, VoteOverlay } from './Overlays';
 import { ChatDrawer, RulebookDrawer, SettingsDrawer } from './Drawers';
 import { director, send, sendIntent, useApp } from './store';
@@ -116,7 +116,19 @@ export function Game() {
   }, [mode, legal, iAmActive, turnPhase]);
 
   // phase overlays win: close user-opened overlays
-  const phaseOverlay = !pub ? null : pub.phase === 'GAME_OVER' ? 'over' : (pub.phase === 'DRAFT' ? 'draft' : pub.phase === 'EVENT_VOTE' ? 'vote' : null);
+  // the vote result (and the tie spinner) stays on screen for a full 2.3s even if the next phase's update lands right behind it
+  const heldVote = useRef<{ vote: NonNullable<PublicState['vote']>; at: number } | null>(null);
+  const [, bumpHold] = useState(0);
+  if (pub?.phase === 'EVENT_VOTE' && pub.vote?.result) { if (!heldVote.current) heldVote.current = { vote: pub.vote, at: performance.now() }; else heldVote.current.vote = pub.vote; }
+  else if (pub?.phase === 'EVENT_VOTE') heldVote.current = null;
+  const holdLeft = heldVote.current && pub?.phase !== 'EVENT_VOTE' ? 2300 - (performance.now() - heldVote.current.at) : 0;
+  const holding = holdLeft > 0 && pub?.phase !== 'GAME_OVER';
+  useEffect(() => {
+    if (!holding) { if (pub?.phase !== 'EVENT_VOTE') heldVote.current = null; return; }
+    const h = setTimeout(() => bumpHold((n) => n + 1), holdLeft + 20);
+    return () => clearTimeout(h);
+  }, [holding, holdLeft > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  const phaseOverlay = !pub ? null : pub.phase === 'GAME_OVER' ? 'over' : (pub.phase === 'DRAFT' ? 'draft' : pub.phase === 'EVENT_VOTE' || holding ? 'vote' : null);
   useEffect(() => { setPicker(null); }, [pub?.phase, pub?.activeId]);
   useEffect(() => { if (phaseOverlay) { setDrawer(null); setPicker(null); setEmoji(null); setMode(null); } }, [phaseOverlay]);
 
@@ -265,39 +277,24 @@ export function Game() {
     bump((n) => n + 1);
   };
   const dieCls = !iAmActive ? 'faded' : canRoll ? 'pulse' : '';
-  // 5+ players: short names (first 4–5 letters) keep chips on one slim line; clashes get a digit
-  const shortNames: Record<string, string> = {};
-  if (players.length >= 5) {
-    const n = players.length >= 7 ? 4 : 5;
-    const seen: Record<string, number> = {};
-    for (const p of players) {
-      let s = [...p.name].slice(0, n).join('');
-      const k = s.toLowerCase();
-      seen[k] = (seen[k] ?? 0) + 1;
-      if (seen[k] > 1) s = [...s].slice(0, n - 1).join('') + seen[k];
-      shortNames[p.id] = s;
-    }
-  }
   const emojiTarget = emoji ?players.find((p) => p.id === emoji) : null;
 
   return (
-    <div className={`game ${liteOn ? 'lite' : ''} ${prefs.reduced === 'on' ? 'reduced' : ''}`} ref={rootRef}>
+    <div className={`game ${liteOn ? 'lite' : ''} ${prefs.reduced === 'on' ? 'reduced' : ''}`} ref={rootRef}
+      onPointerDownCapture={() => { if (players.find((q) => q.id === playerId)?.afk) sendIntent({ type: 'BACK' }); }}>
       {app.pulse && <div className="screen-pulse" key={app.pulse.id} style={{ ['--pc' as any]: app.pulse.color }} />}
-      {/* ───── top strip ───── */}
+      {/* ───── top strip: rules, notices, settings ───── */}
       <div className="top">
-        <div className={`roster n${players.length}`}>
-          {(() => { const i = players.findIndex((p) => p.id === playerId); return i > 0 ? [...players.slice(i), ...players.slice(0, i)] : players; })().map((p) => (
-            <PlayerChip key={p.id} p={p} me={p.id === playerId} short={shortNames[p.id]}
-              active={p.id === pub.activeId && pub.phase !== 'GAME_OVER'}
-              selectable={avatarSelectable(p.id)} threat={!!pub.capture && pub.capture.options.some((o) => pub.pawns.find((w) => w.id === o)?.ownerId === p.id)} dim={!!mode && mode.spec.kind === 'player' && !avatarSelectable(p.id)}
-              wait={tv && ((tv.kind === 'draft' && pub.draft?.waiting?.includes(p.id)) || (tv.kind === 'capture' && p.id === pub.activeId && p.id !== playerId)) ? { id: tv.id, ms: tv.ms, delay: tv.delay } : null}
-              onTap={() => onAvatar(p.id)} />
-          ))}
-        </div>
-        <div className="avatars">
+        <button className="btn icon round" onClick={() => { setRulesFocus(null); setDrawer('rules'); }} aria-label="rules" disabled={!!phaseOverlay}><Icon name="book" size={24} /></button>
+        <div className="top-mid">
           {pub.activeEvent && <EventChip id={pub.activeEvent.id} onLong={() => { setRulesFocus(pub.activeEvent!.id); setDrawer('rules'); }} />}
           {app.status === 'offline' && <span className="chip-off"><Icon name="wifioff" size={18} color="var(--accent)" /></span>}
+          {pub.phase === 'CAPTURE' && pub.capture && ready && pub.activeId === playerId && (
+            <div className="toast wait-toast"><Icon name="capture" size={22} color="#ff4d5e" /><span className="toast-text">Tap a pawn to send home</span>{tv?.kind === 'capture' && <TimerBar ms={tv.ms} delay={tv.delay} id={tv.id} />}</div>
+          )}
+          {shown.toast && <div className="toast" key={shown.toast.id} style={{ ['--tc' as any]: shown.toast.color }}><Icon name={shown.toast.icon} size={26} color={shown.toast.color} />{shown.toast.text && <span className="toast-text">{shown.toast.text}</span>}</div>}
         </div>
+        <button className="btn icon round" onClick={() => setDrawer('settings')} aria-label="settings" disabled={!!phaseOverlay}><Icon name="gear" size={24} /></button>
       </div>
 
       {/* ───── board ───── */}
@@ -306,52 +303,29 @@ export function Game() {
           pub={pub} shown={shown} viewerId={playerId}
           choices={choices} tiles={tiles}
           turnTimer={baseTimer}
+          plates={{
+            onTap: onAvatar,
+            selectable: avatarSelectable,
+            dim: (id) => !!mode && mode.spec.kind === 'player' && !avatarSelectable(id),
+            threat: (id) => !!pub.capture && pub.capture.options.some((o) => pub.pawns.find((w) => w.id === o)?.ownerId === id),
+            wait: (id) => (tv && ((tv.kind === 'draft' && pub.draft?.waiting?.includes(id)) || (tv.kind === 'capture' && id === pub.activeId && id !== playerId)) ? { id: tv.id, ms: tv.ms, delay: tv.delay } : null),
+          }}
           selected={mode?.picks} selectedTile={mode?.tile}
           mineTile={me?.mine?.tile ?? null}
           onPickChoice={pickChoice}
           onAmbiguous={(idxs) => setPicker(idxs)}
           onPickTile={(t) => { if (mode) { setMode({ ...mode, tile: t }); sfx.tick(); } }}
         />
-        {pub.phase === 'CAPTURE' && pub.capture && ready && pub.activeId === playerId && (
-          <div className="toast wait-toast"><Icon name="capture" size={22} color="#ff4d5e" /><span className="toast-text">{pub.activeId === playerId ? 'Tap a pawn to send home' : `${players.find((p) => p.id === pub.activeId)?.name ?? ''} is choosing who to send home`}</span>{tv?.kind === 'capture' && <TimerBar ms={tv.ms} delay={tv.delay} id={tv.id} />}</div>
-        )}
-        {shown.toast && <div className="toast" key={shown.toast.id} style={{ ['--tc' as any]: shown.toast.color }}><Icon name={shown.toast.icon} size={26} color={shown.toast.color} />{shown.toast.text && <span className="toast-text">{shown.toast.text}</span>}</div>}
       </div>
 
-      {/* ───── die row ───── */}
-      <div className={`die-row ${mode ? 'cardmode' : ''}`}>
-        {!mode && (
-          <div className="side left">
-            <button className="btn icon round" onClick={() => { setRulesFocus(null); setDrawer('rules'); }} aria-label="rules" data-cap="Rules" disabled={!!phaseOverlay}><Icon name="book" size={24} /></button>
-            <button className="btn icon round" onClick={() => setDrawer('settings')} aria-label="settings" data-cap="Settings" disabled={!!phaseOverlay}><Icon name="gear" size={24} /></button>
-          </div>
-        )}
-        <div className="die-zone">
-          <button className={`die-btn ${dieCls} ${mode ? 'chip' : ''}`} onClick={dieTap} disabled={!canRoll && !director.busy} aria-label="die" data-anchor="die">
-            <DieView dice={restDice} hideSum={pub.phase === 'TURN_ROLL'} seq={shown.rollSeq} instant={shown.rollInstant} settled={shown.settled} size={mode ? 34 : 42} />
-          </button>
-          {mode && <span className="mode-text">{mode.spec.kind === 'swap' && mode.spec.pairs.length > 1 ? (mode.picks.length === 0 ? 'Tap the first pawn to swap' : mode.picks.length === 1 ? 'Now tap the pawn to swap it with' : 'Tap ✓ to swap, or tap a pawn to change') : CARD_TEXT[mode.card]}</span>}
-          {hint && canRoll && <span className="finger-hint"><Icon name="finger" size={34} color="#fff" /></span>}
-          {mode && (
-            <div className="mode-ui">
-              <CardArt card={mode.card} size={44} />
-              <button className={`btn round good ${modeReady ? '' : 'off'}`} onClick={confirm} disabled={!modeReady} aria-label="confirm"><Icon name="check" size={26} color="#fff" /></button>
-              <button className="btn round bad" onClick={cancelMode} aria-label="cancel"><Icon name="x" size={24} color="#fff" /></button>
-            </div>
-          )}
-        </div>
-        {!mode && (
-          <div className="side right">
-            <div className="chat-wrap">
-              {drawer !== 'chat' && stack.length > 0 && (
-                <div className="chat-stack" aria-live="polite">
-                  {stack.map((b) => (
-                    <div key={b.id} className={`cbub ${b.out ? 'out' : ''}`}>
-                      <span className="cb-text"><Token shape={b.shape} size={13} flat /><b>{b.name}</b> {b.text}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
+      {/* ───── bottom bar: react / cancel · die · chat / confirm ───── */}
+      <div className="die-row">
+        {mode && <span className="mode-text">{mode.spec.kind === 'swap' && mode.spec.pairs.length > 1 ? (mode.picks.length === 0 ? 'Tap the first pawn to swap' : mode.picks.length === 1 ? 'Now tap the pawn to swap it with' : 'Tap ✓ to swap, or tap a pawn to change') : CARD_TEXT[mode.card]}</span>}
+        <div className="side left">
+          {mode ? (
+            <button className="btn round bad" onClick={cancelMode} aria-label="cancel"><Icon name="x" size={24} color="#fff" /></button>
+          ) : (
+            <div className="react-wrap">
               {reactOpen && (
                 <div className="react-pop" role="menu">
                   {EMOJIS.map((e) => (
@@ -362,13 +336,36 @@ export function Game() {
                   ))}
                 </div>
               )}
-              <button className="btn icon round" onClick={() => setReactOpen((o) => !o)} aria-label="reactions" data-cap="React" disabled={!!phaseOverlay}><Icon name="smile" size={24} /></button>
-              <button className="btn icon round badge-host" onClick={() => setDrawer('chat')} aria-label="chat" data-cap="Chat" disabled={!!phaseOverlay}>
+              <button className="btn icon round" onClick={() => setReactOpen((o) => !o)} aria-label="reactions" disabled={!!phaseOverlay}><Icon name="smile" size={24} /></button>
+            </div>
+          )}
+        </div>
+        <div className="die-zone">
+          <button className={`die-btn ${dieCls}`} onClick={dieTap} disabled={!canRoll && !director.busy} aria-label="die" data-anchor="die">
+            <DieView dice={restDice} hideSum={pub.phase === 'TURN_ROLL'} seq={shown.rollSeq} instant={shown.rollInstant} settled={shown.settled} size={42} />
+          </button>
+          {hint && canRoll && <span className="finger-hint"><Icon name="finger" size={34} color="#fff" /></span>}
+        </div>
+        <div className="side right">
+          {mode ? (
+            <button className={`btn round good ${modeReady ? '' : 'off'}`} onClick={confirm} disabled={!modeReady} aria-label="confirm"><Icon name="check" size={26} color="#fff" /></button>
+          ) : (
+            <div className="chat-wrap">
+              {drawer !== 'chat' && stack.length > 0 && (
+                <div className="chat-stack" aria-live="polite">
+                  {stack.map((b) => (
+                    <div key={b.id} className={`cbub ${b.out ? 'out' : ''}`}>
+                      <span className="cb-text"><Token shape={b.shape} size={13} flat /><b>{b.name}</b> {b.text}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <button className="btn icon round badge-host" onClick={() => setDrawer('chat')} aria-label="chat" disabled={!!phaseOverlay}>
                 <Icon name="chat" size={24} />{app.unread > 0 && <span className="unread">{app.unread}</span>}
               </button>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* ───── hand row ───── */}
@@ -407,7 +404,7 @@ export function Game() {
       {/* ───── overlays (one at a time) ───── */}
       <Presence>
         {overlay === 'draft' && <DraftOverlay pub={pub} me={me} timer={tv && tv.kind === 'draft' ? tv : null} />}
-        {overlay === 'vote' && <VoteOverlay pub={pub} me={me} timer={tv && tv.kind === 'vote' ? tv : null} />}
+        {overlay === 'vote' && <VoteOverlay pub={holding && heldVote.current ? { ...pub, phase: 'EVENT_VOTE', vote: heldVote.current.vote } : pub} me={me} timer={tv && tv.kind === 'vote' ? tv : null} />}
         {overlay === 'over' && <GameOver pub={pub} playerId={playerId} lobby={lobby} />}
         {overlay === 'emoji' && emojiTarget && <EmojiRing target={{ id: emojiTarget.id, shape: emojiTarget.colorShape, name: emojiTarget.name }} onClose={() => setEmoji(null)} />}
         {overlay === 'drawer' && drawer === 'chat' && <ChatDrawer chat={app.chat} playerId={playerId} players={players} onClose={() => setDrawer(null)} />}

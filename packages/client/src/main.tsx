@@ -5,7 +5,7 @@ import '@fontsource-variable/nunito';
 import './styles.css';
 import { Game } from './Game';
 import { Home, Lobby } from './Lobby';
-import { tryResume, useApp, wake } from './store';
+import { tryResume, trollCode, useApp, wake } from './store';
 
 function App() {
   const app = useApp();
@@ -29,4 +29,4 @@ function App() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+if (!trollCode(new URLSearchParams(location.search).get('room'))) createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

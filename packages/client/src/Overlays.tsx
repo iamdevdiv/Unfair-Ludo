@@ -94,11 +94,12 @@ export function VoteOverlay({ pub, me, timer }: { pub: PublicState; me: PrivateS
     if (!res) { setWheel(null); return; }
     if (res.tied.length <= 1) { setWheel(null); return; }
     let i = 0;
+    setWheel(res.tied[0]);
     const t0 = performance.now();
     const win = v!.options.indexOf(res.eventId);
     const h = setInterval(() => {
       i = (i + 1) % res.tied.length;
-      if (performance.now() - t0 > 1500) { setWheel(win); clearInterval(h); return; }
+      if (performance.now() - t0 > 1200) { setWheel(win); clearInterval(h); return; }
       setWheel(res.tied[i]);
       sfx.tick();
     }, 110);

@@ -1,5 +1,6 @@
-import { memo, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { isCardTile, type PublicState } from '@ludo/engine';
+import { Icon } from './icons';
 import { buildGeo, pawnXY, tileKeyFor, type Geo, type XY } from './geometry';
 import { COLORS, DARK, PawnGlyph } from './shapes';
 import type { Shown } from './director';
@@ -35,6 +36,57 @@ function Frost({ b, on }: { b: Geo['bases'][number]; on: boolean }) {
         </g>
       </g>
       <path d={roundPoly(b.poly, 0.9)} fill="none" stroke="#cdf3ff" strokeWidth={0.22} strokeOpacity={0.9} />
+    </g>
+  );
+}
+
+/** What the game screen can do with the plates: tap, highlight, mark. */
+export interface PlateCtl {
+  onTap: (id: string) => void;
+  selectable: (id: string) => boolean;
+  dim: (id: string) => boolean;
+  threat: (id: string) => boolean;
+  wait: (id: string) => { id: number | string; ms: number; delay: number } | null;
+}
+interface PlateHandlers { down: (id: string) => void; up: (id: string, e: React.PointerEvent) => void; cancel: () => void }
+
+/** Name plate outside the border, along the edge next to the player's base: the name, and one pip per card held. */
+function BaseTag({ t, q, max, ctl, h: hd }: { t: Geo['tags'][number]; q: PublicState['players'][number]; max: number; ctl?: PlateCtl; h: PlateHandlers }) {
+  const col = COLORS[q.colorShape], n = q.handCount, name = q.name;
+  const { w, h } = t, fs = h * 0.5;
+  const mark = q.left ? 'leave' : !q.connected ? 'wifioff' : q.afk ? 'zzz' : null;
+  const out = !!mark;
+  // never cut a name off abruptly: fit it to the plate and end with an ellipsis
+  const room = Math.max(3, Math.floor((w - h * (mark ? 1.5 : 0.7)) / (fs * 0.62)));
+  const chars = [...name];
+  const nm = chars.length > room ? chars.slice(0, room - 1).join('').trimEnd() + '…' : name;
+  const slots = Math.max(max, n, 1), pw = h * 0.22, gap = h * 0.1;
+  const row = slots * pw + (slots - 1) * gap;
+  // card count changes: a gained pip pops in, a lost pip fades out (only the pips move)
+  const prev = useRef(n);
+  const [anim, setAnim] = useState<{ k: number; kind: 'in' | 'out'; i: number } | null>(null);
+  useEffect(() => {
+    if (n !== prev.current) setAnim({ k: Date.now(), kind: n > prev.current ? 'in' : 'out', i: n > prev.current ? n - 1 : n });
+    prev.current = n;
+  }, [n]);
+  const sel = !!ctl?.selectable(q.id), threat = !!ctl?.threat(q.id), dim = out || !!ctl?.dim(q.id);
+  const wait = ctl?.wait(q.id) ?? null;
+  return (
+    <g transform={`translate(${t.x} ${t.y}) rotate(${t.rot})`} data-anchor={ctl ? `avatar:${q.id}` : undefined} opacity={dim ? 0.45 : 1}
+      style={ctl ? { cursor: 'pointer' } : undefined}
+      onPointerDown={ctl ? () => hd.down(q.id) : undefined} onPointerUp={ctl ? (e) => hd.up(q.id, e) : undefined}
+      onPointerLeave={ctl ? hd.cancel : undefined} onPointerCancel={ctl ? hd.cancel : undefined}
+      pointerEvents={ctl ? 'all' : 'none'}>
+      <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={h * 0.3} fill="#0b0d28" fillOpacity={0.92}
+        stroke={threat ? '#ff4d5e' : sel ? '#ffd23f' : col} strokeWidth={threat || sel ? 0.16 : 0.06} />
+      <text x={0} y={h * 0.06} fontSize={fs} fontWeight={900} fill={col} textAnchor="middle" fontFamily="inherit">{nm}</text>
+      {Array.from({ length: slots }, (_, i) => {
+        const cls = anim && ((anim.kind === 'in' && i === anim.i && i < n) ? 'pip-in' : (anim.kind === 'out' && i === anim.i && i >= n) ? 'pip-out' : '') || '';
+        return <rect key={`${i}-${cls ? anim!.k : 0}`} className={cls} x={-row / 2 + i * (pw + gap)} y={h * 0.25} width={pw} height={h * 0.12} rx={0.04} fill="#fff" fillOpacity={i < n ? 0.95 : 0.15} />;
+      })}
+      {mark && <g transform={`translate(${w / 2 - h * 0.62} ${-h * 0.34}) scale(${(h * 0.5) / 24})`}><Icon name={mark} size={24} color="#ffc93c" /></g>}
+      {wait && <rect key={wait.id} className="plate-wait" x={-w / 2 + h * 0.35} y={h / 2 - h * 0.1} width={w - h * 0.7} height={h * 0.05} rx={0.03} fill="#ffd23f"
+        style={{ ['--d' as any]: `${Math.max(1, wait.ms)}ms`, ['--delay' as any]: `${wait.delay}ms` }} />}
     </g>
   );
 }
@@ -91,21 +143,19 @@ const Tiles = memo(function Tiles({ geo, seats }: { geo: Geo; seats: SeatInfo[] 
         );
       })}
       {geo.tiles.map((t, i) => {
-        const sh = t.start ? byWedge.get(i / 13) : undefined;
         return (
-          <g key={i} transform={`translate(${t.x.toFixed(3)} ${t.y.toFixed(3)}) rotate(${t.rot.toFixed(1)})`}>
+          <g key={i} transform={`translate(${t.x.toFixed(3)} ${t.y.toFixed(3)})`}>
             <rect x={-0.47} y={-0.4} width={0.94} height={0.94} rx={0.17} fill="#0b0d28" opacity={0.55} />
-            <rect x={-0.47} y={-0.47} width={0.94} height={0.94} rx={0.17} fill={sh !== undefined ? DARK[sh] : isCardTile(i) ? '#6c6892' : '#c9bd9f'} />
-            <rect x={-0.47} y={-0.47} width={0.94} height={0.84} rx={0.17} fill={sh !== undefined ? COLORS[sh] : isCardTile(i) ? '#cfcce0' : t.safe ? '#ffe9a6' : '#f6efdf'} />
-            <rect x={-0.38} y={-0.4} width={0.76} height={0.22} rx={0.1} fill="#fff" opacity={sh !== undefined ? 0.28 : 0.7} />
-            {t.safe && !t.start && <path d={STAR} fill="var(--star)" stroke="#b8791a" strokeWidth={0.04} transform={`translate(0 -0.04) rotate(${(-t.rot).toFixed(1)})`} />}
-            {isCardTile(i) && !t.safe && (
-              <g transform={`translate(0 -0.04) rotate(${(-t.rot - 12).toFixed(1)})`}>
+            <rect x={-0.47} y={-0.47} width={0.94} height={0.94} rx={0.17} fill={isCardTile(i) && !t.safe && !t.start ? '#6c6892' : '#c9bd9f'} />
+            <rect x={-0.47} y={-0.47} width={0.94} height={0.84} rx={0.17} fill={isCardTile(i) && !t.safe && !t.start ? '#cfcce0' : '#f6efdf'} />
+            <rect x={-0.38} y={-0.4} width={0.76} height={0.22} rx={0.1} fill="#fff" opacity={0.7} />
+            {(t.safe || t.start) && <path d={STAR} fill="none" stroke="#5b3aa8" strokeWidth={0.055} strokeLinejoin="round" transform="translate(0 -0.013) scale(1.15)" />}
+            {isCardTile(i) && !t.safe && !t.start && (
+              <g transform="translate(0 -0.05) rotate(-12)">
                 <rect x={-0.15} y={-0.23} width={0.3} height={0.46} rx={0.06} fill="#fff" stroke="#5b3aa8" strokeWidth={0.05} />
                 <path d="M-0.04,0.06L0,-0.1L0.04,0.06Z M-0.07,0.1h0.14" fill="#5b3aa8" stroke="#5b3aa8" strokeWidth={0.04} strokeLinejoin="round" />
               </g>
             )}
-            {t.start && <path d={STAR} fill="#fff" fillOpacity={0.95} transform={`translate(0 -0.04) rotate(${(-t.rot).toFixed(1)})`} />}
           </g>
         );
       })}
@@ -143,6 +193,8 @@ export interface BoardProps {
   turnTimer?: { id: number | string; ms: number; of?: number; delay: number; hold?: number; wait?: boolean } | null;
   /** avatar (or anything) rendered just outside each player's base */
   renderSeat?: (playerId: string, top: boolean) => React.ReactNode;
+  /** name plates: tappable, with press-and-hold to highlight a player's pawns (omit for a plain board, e.g. the rules demo) */
+  plates?: PlateCtl;
 }
 
 interface Item { star?: boolean; id: string; ownerId: string; shape: number; x: number; y: number; s: number; k: number; shield: number; ms: number; hop: number; fly: boolean }
@@ -286,13 +338,20 @@ export function Board(p: BoardProps) {
     const cx = ev.clientX, cy = ev.clientY;
     const dist = (q: XY) => Math.hypot(ox + q.x * sc - cx, oy + q.y * sc - cy);
     if (p.choices?.length) {
-      const near: number[] = [];
+      // nearest pawn of each choice within reach; the picker only opens when pawns share one tile, otherwise the closest one wins
+      const near: { idx: number; d: number; at: XY }[] = [];
       p.choices.forEach((ids, idx) => {
-        const d = Math.min(...ids.map((id) => { const it = items.find((i) => i.id === id); return it ? dist(it) : 1e9; }));
-        if (d <= 28) near.push(idx);
+        let d = 1e9, at: XY = { x: 0, y: 0 };
+        for (const id of ids) { const it = items.find((i) => i.id === id); if (it) { const dd = dist(it); if (dd < d) { d = dd; at = it; } } }
+        if (d <= 28) near.push({ idx, d, at });
       });
-      if (near.length === 1) { p.onPickChoice?.(near[0]); return; }
-      if (near.length > 1) { p.onAmbiguous?.(near); return; }
+      if (near.length) {
+        near.sort((a, b) => a.d - b.d);
+        const same = near.filter((n) => Math.hypot(n.at.x - near[0].at.x, n.at.y - near[0].at.y) <= 0.75);
+        if (same.length > 1) { p.onAmbiguous?.(same.map((n) => n.idx)); return; }
+        p.onPickChoice?.(near[0].idx);
+        return;
+      }
     }
     if (p.tiles?.length) {
       let best = -1, bd = 28;
@@ -303,6 +362,23 @@ export function Board(p: BoardProps) {
   };
 
   const activeOwner = byId.get(pub.activeId);
+
+  // press and hold a plate or a base: that player's pawns that are out on the board get a ring
+  const [hl, setHl] = useState<string | null>(null);
+  const holdRef = useRef<{ id: string; t: number; fired: boolean } | null>(null);
+  const stopHold = () => { const h = holdRef.current; if (h) clearTimeout(h.t); holdRef.current = null; setHl(null); };
+  const hd: PlateHandlers = {
+    down: (id) => { stopHold(); const h = { id, fired: false, t: window.setTimeout(() => { h.fired = true; setHl(id); }, 250) }; holdRef.current = h; },
+    up: (id, e) => {
+      const h = holdRef.current;
+      if (!h || h.id !== id) return;
+      e.stopPropagation();
+      const wasHold = h.fired;
+      stopHold();
+      if (!wasHold) p.plates?.onTap(id);
+    },
+    cancel: stopHold,
+  };
 
   // ── seat avatars sit on the outer rim of their own base (inside the board, so it keeps the full width) ──
   const vb = geo.vb;
@@ -321,6 +397,8 @@ export function Board(p: BoardProps) {
       <svg viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label="board">
         <Tiles geo={geo} seats={seats} />
         {pub.players.map((q) => <Frost key={`fr${q.id}`} b={geo.bases[q.wedge]} on={!!shown.frozen[q.id]} />)}
+        {pub.players.map((q) => <BaseTag key={`bt${q.id}`} t={geo.tags[q.wedge]} q={q} max={pub.handLimit} ctl={p.plates} h={hd} />)}
+        {p.plates && pub.players.map((q) => <path key={`bh${q.id}`} d={roundPoly(geo.bases[q.wedge].poly, 0.9)} fill="transparent" pointerEvents="all" onPointerDown={() => hd.down(q.id)} onPointerUp={(e) => { const h = holdRef.current; if (h && h.fired) e.stopPropagation(); stopHold(); }} onPointerLeave={hd.cancel} onPointerCancel={hd.cancel} />)}
         {pub.players.map((q) => { const b = geo.bases[q.wedge]; return <circle key={`ba${q.id}`} data-anchor={`base:${q.id}`} cx={b.cx} cy={b.cy} r={b.r * 0.7} fill="none" pointerEvents="none" />; })}
         {activeOwner && pub.phase !== 'GAME_OVER' && (() => {
           const b = geo.bases[activeOwner.wedge];
@@ -358,6 +436,7 @@ export function Board(p: BoardProps) {
             <g key={it.id} className={cls} data-anchor={`pawn:${it.id}`}
               style={{ transform: `translate(${it.x.toFixed(3)}px, ${it.y.toFixed(3)}px)`, transition: `transform ${it.ms}ms var(--ease-pawn)` }}>
               <g key={it.hop} className={it.hop > 0 && it.ms > 0 && !it.fly ? 'p-in hop' : 'p-in'} style={it.fly ? { animationDuration: `${it.ms}ms` } : undefined}>
+                {hl === it.ownerId && (shown.pawns[it.id]?.progress ?? 0) >= 1 && (shown.pawns[it.id]?.progress ?? 0) < geo.T + 5 && <circle r={0.68} fill={COLORS[it.shape]} fillOpacity={0.25} stroke="#fff" strokeWidth={0.14} />}
                 {sel && <circle className="halo" r={0.66} fill="var(--accent)" fillOpacity={0.22} stroke="var(--accent)" strokeWidth={0.1} />}
                 {selSet.has(it.id) && <circle r={0.7} fill="none" stroke="#fff" strokeWidth={0.12} strokeDasharray="0.3 0.18" />}
                 {it.shield > 0 && (
