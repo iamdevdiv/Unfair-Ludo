@@ -86,4 +86,18 @@ export const sfx = {
   tick() { tone(900, 0.03, 'sine', 0.05); haptic(8); },
   win() { [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.25, 'triangle', 0.1, i * 0.1)); },
   vote() { tone(500, 0.1, 'sine', 0.08, 0, 700); },
+  // one sound per card, played with its notification
+  hijack() { tone(300, 0.14, 'sawtooth', 0.08, 0, 760); tone(900, 0.1, 'square', 0.04, 0.12, 1300); haptic(12); },
+  recoil() { tone(520, 0.22, 'sawtooth', 0.1, 0, 140); noise(0.12, 0.05, 0, 600); haptic(14); },
+  turbo() { tone(240, 0.28, 'sawtooth', 0.08, 0, 1300); noise(0.22, 0.05, 0, 2200); haptic(12); },
+  reroll() { for (let i = 0; i < 4; i++) { noise(0.03, 0.06, i * 0.06, 3000); tone(600 + i * 90, 0.05, 'triangle', 0.04, i * 0.06); } },
+  swap() { tone(600, 0.11, 'sine', 0.08, 0, 920); tone(920, 0.11, 'sine', 0.08, 0.11, 600); },
+  shield() { tone(700, 0.26, 'sine', 0.08, 0, 1150); tone(1400, 0.3, 'triangle', 0.04, 0.08); haptic(10); },
+  dodge() { noise(0.16, 0.06, 0, 2500); tone(1200, 0.12, 'sine', 0.05, 0, 600); },
+  steal() { tone(900, 0.06, 'square', 0.05); tone(1300, 0.06, 'square', 0.05, 0.07); tone(800, 0.12, 'triangle', 0.05, 0.14, 400); },
+  minePlace() { tone(120, 0.12, 'square', 0.08, 0, 100); tone(80, 0.22, 'square', 0.08, 0.15, 55); haptic(10); },
+  resurrect() { [392, 523, 659, 784].forEach((f, i) => tone(f, 0.16, 'sine', 0.08, i * 0.08)); tone(1568, 0.3, 'triangle', 0.03, 0.3); },
+  switch() { tone(500, 0.12, 'triangle', 0.08, 0, 920); tone(920, 0.12, 'triangle', 0.08, 0.12, 500); haptic(10); },
+  freeze() { noise(0.5, 0.08, 0, 5000); [2093, 2637, 3136, 3951].forEach((f, i) => tone(f, 0.35, 'sine', 0.05, i * 0.05, f * 0.8)); tone(180, 0.5, 'sine', 0.08, 0, 90); haptic([20, 30, 20]); },
+  thaw() { noise(0.35, 0.05, 0, 3500); [1568, 1318, 1046, 784].forEach((f, i) => tone(f, 0.18, 'sine', 0.05, i * 0.09)); tone(300, 0.3, 'triangle', 0.06, 0.1, 200); },
 };

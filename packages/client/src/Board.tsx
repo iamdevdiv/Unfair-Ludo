@@ -1,7 +1,7 @@
 import { memo, useMemo, useRef } from 'react';
 import { isCardTile, type PublicState } from '@ludo/engine';
 import { buildGeo, pawnXY, tileKeyFor, type Geo, type XY } from './geometry';
-import { COLORS, DARK, ShapeGlyph } from './shapes';
+import { COLORS, DARK, PawnGlyph } from './shapes';
 import type { Shown } from './director';
 
 const STAR = (() => {
@@ -14,6 +14,31 @@ const STAR = (() => {
   return `M${pts.join('L')}Z`;
 })();
 
+/** a frozen player's whole home base frosts over; it fades in and out */
+const CRACKS = [[-0.9, -0.2, -0.45, 0.05, -0.2, -0.3, 0.1, -0.05], [0.8, -0.7, 0.4, -0.35, 0.5, 0.0, 0.2, 0.3], [-0.5, 0.85, -0.2, 0.45, 0.25, 0.6, 0.6, 0.9]];
+function Frost({ b, on }: { b: Geo['bases'][number]; on: boolean }) {
+  const cid = `frost${Math.round(b.cx * 10)}_${Math.round(b.cy * 10)}`;
+  const R = b.r;
+  return (
+    <g className={`frost ${on ? 'on' : ''}`} pointerEvents="none">
+      <defs>
+        <clipPath id={cid}><path d={roundPoly(b.poly, 0.9)} /></clipPath>
+        <radialGradient id={`${cid}g`} cx="50%" cy="45%" r="70%"><stop offset="0" stopColor="#e8fbff" stopOpacity={0.38} /><stop offset="1" stopColor="#7fd8ff" stopOpacity={0.5} /></radialGradient>
+      </defs>
+      <g clipPath={`url(#${cid})`}>
+        <path d={roundPoly(b.poly, 0.9)} fill={`url(#${cid}g)`} />
+        <g transform={`translate(${b.cx} ${b.cy}) scale(${R * 1.25})`} fill="none" stroke="#fff" strokeOpacity={0.8} strokeWidth={0.03} strokeLinecap="round" strokeLinejoin="round">
+          {CRACKS.map((c, i) => <path key={i} d={`M${c[0]},${c[1]}L${c[2]},${c[3]}L${c[4]},${c[5]}L${c[6]},${c[7]}`} />)}
+        </g>
+        <g transform={`translate(${b.cx} ${b.cy}) scale(${R * 0.5})`} stroke="#fff" strokeWidth={0.1} strokeLinecap="round" fill="none" opacity={0.8}>
+          {[0, 60, 120].map((a) => <path key={a} d={`M0,-1L0,1 M-0.28,-0.72L0,-0.5L0.28,-0.72 M-0.28,0.72L0,0.5L0.28,0.72`} transform={`rotate(${a})`} />)}
+        </g>
+      </g>
+      <path d={roundPoly(b.poly, 0.9)} fill="none" stroke="#cdf3ff" strokeWidth={0.22} strokeOpacity={0.9} />
+    </g>
+  );
+}
+
 interface SeatInfo { wedge: number; shape: number }
 
 /** static layer: never re-renders while pawns hop */
@@ -24,7 +49,7 @@ const Tiles = memo(function Tiles({ geo, seats }: { geo: Geo; seats: SeatInfo[] 
     <g>
       <defs>
         <radialGradient id="bd-felt" cx="50%" cy="45%" r="75%">
-          <stop offset="0" stopColor="#2e3680" /><stop offset="1" stopColor="#151943" />
+          <stop offset="0" stopColor="#262b5c" /><stop offset="1" stopColor="#14173a" />
         </radialGradient>
         <linearGradient id="bd-arm" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#3a4296" /><stop offset="1" stopColor="#2a3176" />
@@ -39,13 +64,13 @@ const Tiles = memo(function Tiles({ geo, seats }: { geo: Geo; seats: SeatInfo[] 
           );
         })}
       </defs>
-      <polygon points={geo.outer} fill="url(#bd-felt)" stroke="#4d56b8" strokeWidth={0.55} strokeLinejoin="round" />
+      <polygon points={geo.outer} fill="url(#bd-felt)" stroke="#4d56b8" strokeWidth={0.4} strokeLinejoin="round" />
       <polygon points={geo.outer} fill="none" stroke="#0b0d28" strokeWidth={0.16} strokeLinejoin="round" transform="scale(.975)" opacity={0.7} />
       <polygon points={geo.outer} fill="none" stroke="#fff" strokeWidth={0.1} strokeLinejoin="round" transform="scale(.995)" opacity={0.18} />
       <polygon points={geo.center} fill="#222863" stroke="#0b0d28" strokeWidth={0.2} strokeLinejoin="round" />
       {wedges.map((w) => {
         const sh = byWedge.get(w);
-        return <polygon key={`ct${w}`} points={geo.centerTris[w]} fill={sh === undefined ? '#3a3f73' : COLORS[sh]} opacity={sh === undefined ? 0.35 : 0.95} stroke="#0b0d28" strokeOpacity={0.6} strokeWidth={0.1} strokeLinejoin="round" />;
+        return <polygon key={`ct${w}`} points={geo.centerTris[w]} fill={sh === undefined ? '#3a3f73' : COLORS[sh]} opacity={sh === undefined ? 0.35 : 0.6} stroke="#0b0d28" strokeOpacity={0.6} strokeWidth={0.1} strokeLinejoin="round" />;
       })}
       <circle r={0.78} fill="#fff8e8" stroke="#0b0d28" strokeWidth={0.14} />
       <path d={STAR} fill="var(--star)" stroke="#b8791a" strokeWidth={0.05} transform="scale(1.7)" />
@@ -55,7 +80,7 @@ const Tiles = memo(function Tiles({ geo, seats }: { geo: Geo; seats: SeatInfo[] 
         const col = sh === undefined ? '#58608f' : COLORS[sh];
         return (
           <g key={`base${w}`} opacity={sh === undefined ? 0.4 : 1}>
-            <path d={roundPoly(b.poly, 0.9)} fill={col} fillOpacity={sh === undefined ? 0.05 : 0.2} stroke={col} strokeOpacity={0.55} strokeWidth={0.1} />
+            <path d={roundPoly(b.poly, 0.9)} fill={col} fillOpacity={sh === undefined ? 0.05 : 0.13} stroke={col} strokeOpacity={0.45} strokeWidth={0.1} />
             {sh !== undefined && b.slots.map((s, i) => (
               <g key={i}>
                 <circle cx={s.x} cy={s.y} r={0.62} fill="#0b0d28" fillOpacity={0.55} />
@@ -70,8 +95,8 @@ const Tiles = memo(function Tiles({ geo, seats }: { geo: Geo; seats: SeatInfo[] 
         return (
           <g key={i} transform={`translate(${t.x.toFixed(3)} ${t.y.toFixed(3)}) rotate(${t.rot.toFixed(1)})`}>
             <rect x={-0.47} y={-0.4} width={0.94} height={0.94} rx={0.17} fill="#0b0d28" opacity={0.55} />
-            <rect x={-0.47} y={-0.47} width={0.94} height={0.94} rx={0.17} fill={sh !== undefined ? DARK[sh] : isCardTile(i) ? '#7a56c9' : '#c9bd9f'} />
-            <rect x={-0.47} y={-0.47} width={0.94} height={0.84} rx={0.17} fill={sh !== undefined ? COLORS[sh] : isCardTile(i) ? '#cdb6ff' : t.safe ? '#ffe9a6' : '#f6efdf'} />
+            <rect x={-0.47} y={-0.47} width={0.94} height={0.94} rx={0.17} fill={sh !== undefined ? DARK[sh] : isCardTile(i) ? '#6c6892' : '#c9bd9f'} />
+            <rect x={-0.47} y={-0.47} width={0.94} height={0.84} rx={0.17} fill={sh !== undefined ? COLORS[sh] : isCardTile(i) ? '#cfcce0' : t.safe ? '#ffe9a6' : '#f6efdf'} />
             <rect x={-0.38} y={-0.4} width={0.76} height={0.22} rx={0.1} fill="#fff" opacity={sh !== undefined ? 0.28 : 0.7} />
             {t.safe && !t.start && <path d={STAR} fill="var(--star)" stroke="#b8791a" strokeWidth={0.04} transform={`translate(0 -0.04) rotate(${(-t.rot).toFixed(1)})`} />}
             {isCardTile(i) && !t.safe && (
@@ -89,8 +114,7 @@ const Tiles = memo(function Tiles({ geo, seats }: { geo: Geo; seats: SeatInfo[] 
         return geo.lanes[w].map((p, k) => (
           <g key={`l${w}.${k}`} transform={`rotate(${geo.lanesRot[w]} ${p.x} ${p.y})`}>
             <rect x={p.x - 0.47} y={p.y - 0.47} width={0.94} height={0.94} rx={0.17} fill={sh === undefined ? '#3a4072' : DARK[sh]} opacity={sh === undefined ? 0.4 : 1} />
-            <rect x={p.x - 0.47} y={p.y - 0.47} width={0.94} height={0.84} rx={0.17} fill={sh === undefined ? '#4a507f' : COLORS[sh]} fillOpacity={sh === undefined ? 0.3 : 0.5 + k * 0.1} />
-            {sh !== undefined && <path d={`M${p.x + 0.14},${p.y - 0.16}L${p.x - 0.12},${p.y - 0.04}L${p.x + 0.14},${p.y + 0.1}`} fill="none" stroke="#fff" strokeOpacity={0.55} strokeWidth={0.09} strokeLinecap="round" strokeLinejoin="round" />}
+            <rect x={p.x - 0.47} y={p.y - 0.47} width={0.94} height={0.84} rx={0.17} fill={sh === undefined ? '#4a507f' : COLORS[sh]} fillOpacity={sh === undefined ? 0.3 : 0.32 + k * 0.06} />
           </g>
         ));
       })}
@@ -121,7 +145,7 @@ export interface BoardProps {
   renderSeat?: (playerId: string, top: boolean) => React.ReactNode;
 }
 
-interface Item { id: string; ownerId: string; shape: number; x: number; y: number; s: number; k: number; shield: number; ms: number; hop: number; fly: boolean }
+interface Item { star?: boolean; id: string; ownerId: string; shape: number; x: number; y: number; s: number; k: number; shield: number; ms: number; hop: number; fly: boolean }
 
 const OFFS: Record<number, [number, number][]> = {
   2: [[-0.2, -0.08], [0.2, 0.08]],
@@ -134,14 +158,21 @@ function BaseTimer({ d, t }: { d: string; t: { id: number | string; ms: number; 
   // start offset (delay minus time already spent) is frozen per timer id: every snapshot re-sends a smaller `ms`, and re-timing a running animation makes it jump
   // If the new timer is only shown after its start (the director was still playing animations), do not start the line partly drained:
   // start it full and run it a little faster so it still ends exactly when the server's does.
+  // a line that was already draining and is only paused by `wait` (tab hidden, animations replaying) must pick up where the clock really is, never restart full
+  const drained = useRef<number | string | null>(null);
   const timing = useMemo(() => {
     const of = t.of ?? t.ms, late = Math.max(0, -t.delay);
+    if (drained.current === t.id) {
+      const remaining = Math.max(0, t.delay + t.ms);
+      return { delay: Math.min(0, remaining - of), dur: Math.max(1, of) };
+    }
     const used = of - t.ms > 400 ? of - t.ms : 0; // a card-resumed clock really is partly used; a few hundred ms is only the snapshot's age, so a new turn always starts full
     return { delay: Math.max(0, t.delay) - used, dur: Math.max(1, of - late) };
   }, [t.id, !!t.wait]); // eslint-disable-line react-hooks/exhaustive-deps
   // the line stays full while the roll / move animations are still playing, then drains (the compression above catches it up)
   if (t.wait) return <path d={d} pathLength={100} fill="none" stroke="var(--accent)" strokeWidth={0.34} strokeLinecap="round" strokeDasharray="100 300" />;
   if (t.hold !== undefined) return <path d={d} pathLength={100} fill="none" stroke="var(--accent)" strokeWidth={0.34} strokeLinecap="round" strokeDasharray={`${Math.max(0, t.hold * 100)} 300`} opacity={t.hold > 0.004 ? 1 : 0} />;
+  drained.current = t.id;
   return (
     <path key={t.id} className="base-timer" d={d} pathLength={100} fill="none" stroke="var(--accent)" strokeWidth={0.34} strokeLinecap="round"
       style={{ ['--d' as any]: `${timing.dur}ms`, ['--delay' as any]: `${timing.delay}ms` }} />
@@ -221,6 +252,7 @@ export function Board(p: BoardProps) {
     const it: Item = { id: pw.id, ownerId: pw.ownerId, shape: owner.colorShape, x: pos.x, y: pos.y, s: sp.progress >= geo.T + 5 ? 0.62 : 1, k, shield: sp.shield, ms: sp.ms, hop: sp.hop, fly: sp.fly };
     items.push(it);
     const key = tileKeyFor(geo, owner.wedge, sp.progress, 13 * owner.wedge);
+    it.star = key[0] === 't' && !!geo.tiles[Number(key.slice(1))]?.safe;
     if (!key.startsWith('b') && !key.startsWith('f')) {
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(it);
@@ -288,6 +320,7 @@ export function Board(p: BoardProps) {
      <div ref={wrapRef} className="board-fit" style={{ ['--ratio' as any]: vb.w / vb.h }}>
       <svg viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label="board">
         <Tiles geo={geo} seats={seats} />
+        {pub.players.map((q) => <Frost key={`fr${q.id}`} b={geo.bases[q.wedge]} on={!!shown.frozen[q.id]} />)}
         {pub.players.map((q) => { const b = geo.bases[q.wedge]; return <circle key={`ba${q.id}`} data-anchor={`base:${q.id}`} cx={b.cx} cy={b.cy} r={b.r * 0.7} fill="none" pointerEvents="none" />; })}
         {activeOwner && pub.phase !== 'GAME_OVER' && (() => {
           const b = geo.bases[activeOwner.wedge];
@@ -321,7 +354,6 @@ export function Board(p: BoardProps) {
         {items.map((it) => {
           const sel = selectableIds.has(it.id);
           const cls = ['pawn', sel ? 'sel' : '', choosing && !sel ? 'dim' : '', it.fly ? 'fly' : '', selSet.has(it.id) ? 'picked' : ''].join(' ');
-          const r = 0.4 * it.s;
           return (
             <g key={it.id} className={cls} data-anchor={`pawn:${it.id}`}
               style={{ transform: `translate(${it.x.toFixed(3)}px, ${it.y.toFixed(3)}px)`, transition: `transform ${it.ms}ms var(--ease-pawn)` }}>
@@ -335,7 +367,7 @@ export function Board(p: BoardProps) {
                     {it.shield > 1 && <circle cx={0.12} cy={-0.78} r={0.07} fill="#7dffb6" />}
                   </g>
                 )}
-                <ShapeGlyph shape={it.shape} r={r} />
+                <PawnGlyph shape={it.shape} scale={0.82 * it.s} star={it.star} />
               </g>
             </g>
           );

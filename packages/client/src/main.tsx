@@ -5,16 +5,28 @@ import '@fontsource-variable/nunito';
 import './styles.css';
 import { Game } from './Game';
 import { Home, Lobby } from './Lobby';
-import { tryResume, useApp } from './store';
+import { tryResume, useApp, wake } from './store';
 
 function App() {
   const app = useApp();
   useEffect(() => { void tryResume(); }, []);
+  useEffect(() => {
+    const w = () => { if (!document.hidden) wake(); };
+    document.addEventListener('visibilitychange', w);
+    window.addEventListener('online', wake);
+    window.addEventListener('focus', w);
+    return () => { document.removeEventListener('visibilitychange', w); window.removeEventListener('online', wake); window.removeEventListener('focus', w); };
+  }, []);
   let screen;
   if (app.pub) screen = <Game />;
   else if (app.lobby && app.status !== 'idle') screen = <Lobby />;
   else screen = <Home />;
-  return <div className="phone">{screen}</div>;
+  return (
+    <div className="phone">
+      {app.status === 'offline' && <div className="reconnect-bar" role="status"><span>Reconnecting…</span><button onClick={wake}>Retry</button></div>}
+      {screen}
+    </div>
+  );
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

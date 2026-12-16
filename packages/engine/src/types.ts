@@ -1,6 +1,6 @@
 export type CardId =
   | 'hijack' | 'recoil' | 'turbo' | 'reroll' | 'swap' | 'shield'
-  | 'dodge' | 'freeze' | 'steal' | 'mine' | 'resurrect';
+  | 'dodge' | 'freeze' | 'steal' | 'mine' | 'resurrect' | 'switch';
 export type EventId = 'reverse' | 'double' | 'hijackday' | 'peace' | 'cardrain' | 'leadertax';
 export type PackId = 'classic' | 'chaos' | 'anarchy';
 export type Face = 1 | 2 | 3 | 4 | 5 | 6 | 'W';
@@ -13,6 +13,8 @@ export interface Settings {
   pack: PackId;
   timerSec: 20 | 30 | 45;
   maxPlayers: number;
+  /** one pawn per player starts already out of base */
+  headStart?: boolean;
 }
 
 export interface PackConfig {
@@ -33,6 +35,8 @@ export interface Player {
   wedge: number;
   start: number;
   hand: CardId[];
+  /** rolls in a row without a 6 (drives drought protection; server-side only, never sent to clients) */
+  sixDrought: number;
   frozen: boolean;
   thawImmune: boolean;
   afk: boolean;
@@ -93,6 +97,8 @@ export interface GameState {
   phase: Phase;
   round: number;
   activeSeat: number;
+  /** turn direction: 1 = seat order, -1 = reversed by the Switch card */
+  dir: 1 | -1;
   consecutiveSixes: number;
   dice: Die[] | null;
   roll: number | null;
@@ -173,6 +179,7 @@ export interface PublicState {
   phase: Phase;
   round: number;
   activeSeat: number;
+  dir: 1 | -1;
   activeId: string;
   dice: Die[] | null;
   roll: number | null;

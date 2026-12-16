@@ -1,7 +1,7 @@
 import type { CardId, EventId, PackConfig, PackId } from './types';
 
 export const CARD_IDS: CardId[] = [
-  'hijack', 'recoil', 'turbo', 'reroll', 'swap', 'shield', 'dodge', 'freeze', 'steal', 'mine', 'resurrect',
+  'hijack', 'recoil', 'turbo', 'reroll', 'swap', 'shield', 'dodge', 'freeze', 'steal', 'mine', 'resurrect', 'switch',
 ];
 export const EVENT_IDS: EventId[] = ['reverse', 'double', 'hijackday', 'peace', 'cardrain', 'leadertax'];
 
@@ -18,6 +18,7 @@ export const CARDS: Record<CardId, { cat: CardCat; timing: 'ANY' | 'POST' | 'REA
   steal:     { cat: 'attack',  timing: 'ANY',      weight: 8,  name: 'Steal' },
   mine:      { cat: 'attack',  timing: 'ANY',      weight: 8,  name: 'Mine' },
   resurrect: { cat: 'utility', timing: 'ANY',      weight: 6,  name: 'Revive' },
+  switch:    { cat: 'utility', timing: 'ANY',      weight: 4,  name: 'Switch' },
 };
 
 export const EVENT_NAMES: Record<EventId, string> = {

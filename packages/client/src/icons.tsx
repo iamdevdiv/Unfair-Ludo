@@ -14,6 +14,7 @@ const P: Record<string, ReactNode> = {
   freeze: <><path d="M12 3v18M4.200 7.500l15.600 9M19.800 7.500l-15.600 9" /><path d="M9.500 4.500 12 6.500l2.500-2M9.500 19.500l2.500-2 2.500 2" /></>,
   steal: <><rect x="9" y="3" width="9" height="12" rx="2" className="fill" /><path d="M3 19.500c3 0 4.500-2 6.500-2H15l3.500-3" /></>,
   mine: <><circle cx="12" cy="13.500" r="6" className="fill" /><path d="M12 3.500v3M4.500 6.500l2 2M19.500 6.500l-2 2M3.500 13.500h3M20.500 13.500h-3" /><path d="M9.800 11.200c.5-.8 1.200-1.200 2-1.200" /></>,
+  switch: <><path d="M5 12a7 7 0 0 1 12-4.900M17.500 3.500v4h-4" /><path d="M19 12a7 7 0 0 1-12 4.900M6.500 20.500v-4h4" /></>,
   resurrect: <><path d="M6 21V10.500a6 6 0 0 1 12 0V21z" className="fill" /><path d="M12 17v-6M9.500 13.500 12 11l2.500 2.500" /></>,
   // events
   reverse: <><path d="M11 6l-7 6 7 6zM20 6l-7 6 7 6z" className="fill" /></>,

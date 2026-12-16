@@ -56,12 +56,12 @@ export function createGame(
   const pack = PACKS[init.settings.pack];
   const players: Player[] = init.players.map((p, i) => ({
     id: p.id, seat: i, name: p.name, colorShape: p.colorShape, wedge: wedges[i], start: 13 * wedges[i],
-    hand: [], frozen: false, thawImmune: false, afk: false, left: false, connected: true, missedTurns: 0,
+    hand: [], sixDrought: 0, frozen: false, thawImmune: false, afk: false, left: false, connected: true, missedTurns: 0,
   }));
   const pawns: Pawn[] = [];
-  for (const pl of players) for (let k = 0; k < 4; k++) pawns.push({ id: `${pl.id}:${k}`, ownerId: pl.id, progress: 0, shield: 0, gone: false });
+  for (const pl of players) for (let k = 0; k < 4; k++) pawns.push({ id: `${pl.id}:${k}`, ownerId: pl.id, progress: k === 0 && init.settings.headStart ? 1 : 0, shield: 0, gone: false });
   const S: GameState = {
-    phase: 'DRAFT', round: 0, activeSeat: 0, consecutiveSixes: 0, dice: null, roll: null, wildPending: false,
+    phase: 'DRAFT', round: 0, activeSeat: 0, dir: 1, consecutiveSixes: 0, dice: null, roll: null, wildPending: false,
     cyc: newCycle(1), players, pawns, mines: [], activeEvent: null, lastEventId: null,
     lastHijackVictimId: null, lastRecoilVictimId: null, settings: init.settings, pack, arms, T,
     draft: null, vote: null, reaction: null, discard: null, capture: null, timer: null, timerSeq: 0, eventSeq: 0,
@@ -165,6 +165,12 @@ function sendHome(c: Ctx, q: Pawn, by: Pawn, tile: number) {
   q.progress = 0;
   c.S.cyc.capture = true;
   c.emit('capture', { pawnId: q.id, ownerId: q.ownerId, byPawnId: by.id, tile });
+  // comeback help: a capturer with an empty hand is dealt a card
+  const cap = P(c.S, by.ownerId);
+  if (!cap.hand.length && c.S.pack.pool.length) {
+    cap.hand.push(drawCard(c.rng, c.S));
+    c.emit('card_draw', { playerId: cap.id, reason: 'capture', tile });
+  }
 }
 
 /** mines and card tiles, after captures on a non-finish landing are settled */
@@ -344,6 +350,7 @@ export function cardInfo(S: GameState, pid: string, card: CardId): CardInfo {
       const inBase = mine.filter((p) => p.progress === 0);
       return pawnSpec(inBase.length ? [inBase.map((p) => p.id)] : []);
     }
+    case 'switch': return S.players.filter((p) => !p.left).length >= 3 ? { ok: true, spec: { kind: 'auto' } } : fail;
   }
   void me;
   return fail;
@@ -390,6 +397,22 @@ function applyCard(c: Ctx, actorId: string, card: CardId, t: Targets) {
     case 'recoil': {
       displace(c, pawn!, Math.max(1, pawn!.progress - amount), 'recoil');
       S.lastRecoilVictimId = pawn!.ownerId;
+      // the pushed-back pawn lands like any other: it takes the tile and sends an enemy pawn there home (safe tiles, shields and Peace/Reverse still protect)
+      if (pawn!.progress >= 1 && pawn!.progress < S.T) {
+        const tl = trackTile(P(S, pawn!.ownerId).start, pawn!.progress, S.T);
+        const e = evId(S);
+        if (!isSafeTile(tl) && e !== 'peace' && e !== 'reverse') {
+          const byOwner = new Map<string, Pawn[]>();
+          for (const q of pawnsAtTile(S, tl)) if (q.ownerId !== pawn!.ownerId && q.shield === 0) byOwner.set(q.ownerId, [...(byOwner.get(q.ownerId) ?? []), q]);
+          if (byOwner.size) {
+            const groups = [...byOwner.values()];
+            const g = groups[rint(c.rng, groups.length)];
+            const keep = S.cyc.capture; // a capture by the pushed pawn is not the mover's capture: no bonus for the card player
+            sendHome(c, g[rint(c.rng, g.length)], pawn!, tl);
+            S.cyc.capture = keep;
+          }
+        }
+      }
       break;
     }
     case 'turbo': {
@@ -434,6 +457,11 @@ function applyCard(c: Ctx, actorId: string, card: CardId, t: Targets) {
       displace(c, pawn!, 1, 'resurrect');
       break;
     }
+    case 'switch': {
+      S.dir = S.dir === 1 ? -1 : 1;
+      c.emit('switch', { playerId: actorId, dir: S.dir });
+      break;
+    }
     default: break;
   }
 }
@@ -461,8 +489,9 @@ export function legalFor(S: GameState, pid: string): Legal {
 function nextSeat(S: GameState): { seat: number; wrapped: boolean } | null {
   const n = S.players.length;
   for (let i = 1; i <= n; i++) {
-    const idx = (S.activeSeat + i) % n;
-    if (!S.players[idx].left) return { seat: idx, wrapped: S.activeSeat + i >= n };
+    const raw = S.activeSeat + S.dir * i;
+    const idx = ((raw % n) + n) % n;
+    if (!S.players[idx].left) return { seat: idx, wrapped: raw >= n || raw < 0 };
   }
   return null;
 }
@@ -616,7 +645,7 @@ function applyEvent(c: Ctx) {
     let hit = 0;
     act.forEach((p, i) => {
       if (scores[i] !== max) return;
-      const cands = livePawns(S).filter((q) => q.ownerId === p.id && onTrack(S, q) && q.shield === 0);
+      const cands = livePawns(S).filter((q) => q.ownerId === p.id && q.progress >= 1 && q.progress < finishProgress(S) && q.shield === 0); // track or home lane
       if (!cands.length) return;
       const top = cands.reduce((a, b) => (b.progress > a.progress ? b : a));
       displace(c, top, Math.max(1, top.progress - 10), 'tax');
@@ -627,12 +656,14 @@ function applyEvent(c: Ctx) {
   beginTurn(c);
 }
 
+/** Drought protection: after 3 rolls in a row without a 6, each further miss raises the chance of the next 6 by 3 points
+ *  (cap 50%); a 6 resets it. Only the 6 is affected, the other faces stay equally likely. */
+const DROUGHT_GRACE = 3, DROUGHT_STEP = 0.03, DROUGHT_CAP = 0.5;
 function rollFace(c: Ctx): Face {
-  if (c.S.pack.wild) {
-    if (rint(c.rng, 40) === 0) return 'W';
-    return (rint(c.rng, 6) + 1) as Face;
-  }
-  return (rint(c.rng, 6) + 1) as Face;
+  if (c.S.pack.wild && rint(c.rng, 40) === 0) return 'W';
+  const p6 = Math.min(DROUGHT_CAP, 1 / 6 + Math.max(0, activeP(c.S).sixDrought - DROUGHT_GRACE) * DROUGHT_STEP);
+  if (c.rng.next() < p6) return 6;
+  return (rint(c.rng, 5) + 1) as Face;
 }
 
 function doRoll(c: Ctx, reroll = false) {
@@ -641,6 +672,11 @@ function doRoll(c: Ctx, reroll = false) {
   const n = evId(S) === 'double' ? 2 : 1;
   S.dice = Array.from({ length: n }, () => { const f = rollFace(c); return { face: f, value: f === 'W' ? null : (f as number) }; });
   S.roll = null;
+  {
+    const me = activeP(S);
+    if (S.dice.some((d) => d.face === 6)) me.sixDrought = 0;
+    else if (S.dice.every((d) => d.face !== 'W')) me.sixDrought++;
+  }
   c.emit('roll', { playerId: activeP(S).id, dice: S.dice.map((d) => d.face), reroll });
   finalizeRoll(c);
 }

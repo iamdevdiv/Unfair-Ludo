@@ -24,6 +24,8 @@ export interface Shown {
   toast: { id: number; icon: string; color: string; text?: string } | null;
   tick: number;
   log: { id: number; icon: string }[];
+  /** playerId → home base frosted over (follows the freeze / thaw events, not the confirmed state) */
+  frozen: Record<string, boolean>;
 }
 
 export function reducedMotion(): boolean {
@@ -31,7 +33,7 @@ export function reducedMotion(): boolean {
 }
 
 export class Director {
-  shown: Shown = { pawns: {}, dice: null, rollSeq: 0, rollInstant: true, settled: true, fx: [], noMoveAt: 0, toast: null, tick: 0, log: [] };
+  shown: Shown = { pawns: {}, dice: null, rollSeq: 0, rollInstant: true, settled: true, fx: [], noMoveAt: 0, toast: null, tick: 0, log: [], frozen: {} };
   pub: PublicState | null = null;
   viewerId = '';
   silent = false;
@@ -84,7 +86,9 @@ export class Director {
   syncShown(pub: PublicState, keepFx = true) {
     const pawns: Record<string, ShownPawn> = {};
     for (const p of pub.pawns) pawns[p.id] = { progress: p.progress, ms: 0, hop: this.shown.pawns[p.id]?.hop ?? 0, shield: p.shield, fly: false };
-    this.shown = { ...this.shown, pawns, dice: pub.dice, settled: true, fx: keepFx ? this.shown.fx : [] };
+    const frozen: Record<string, boolean> = {};
+    for (const q of pub.players) if (q.frozen) frozen[q.id] = true;
+    this.shown = { ...this.shown, pawns, dice: pub.dice, settled: true, fx: keepFx ? this.shown.fx : [], frozen };
   }
 
   /** a new confirmed state + the events that led to it */
@@ -119,7 +123,9 @@ export class Director {
       const latest = this.pub;
       const pawns: Record<string, ShownPawn> = {};
       for (const p of latest.pawns) pawns[p.id] = { ...(this.shown.pawns[p.id] ?? { hop: 0, fly: false, ms: 0 }), progress: p.progress, shield: p.shield, fly: false, ms: 0 };
-      this.shown = { ...this.shown, pawns, dice: latest.dice, settled: true };
+      const frozen: Record<string, boolean> = {};
+      for (const q of latest.players) if (q.frozen) frozen[q.id] = true;
+      this.shown = { ...this.shown, pawns, dice: latest.dice, settled: true, frozen };
     }
     this.emit();
   }
@@ -139,6 +145,32 @@ export class Director {
     this.shown = { ...this.shown, toast: { id, icon, color, text } };
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => { this.shown = { ...this.shown, toast: null }; this.emit(); }, text ? 2600 : 1800);
+  }
+  private pname(id?: string | null) { return this.pub?.players.find((p) => p.id === id)?.name ?? 'Someone'; }
+  private powner(pawnId?: string) { return this.pub?.pawns.find((p) => p.id === pawnId)?.ownerId ?? null; }
+  /** one plain sentence per card, actor first */
+  private cardText(e: GEvent): string | null {
+    const who = this.pname(e.playerId), tgt = this.pname(e.targetId ?? this.powner(e.pawnIds?.[0]));
+    switch (e.card) {
+      case 'hijack': return `${who} hijacked ${tgt}'s pawn`;
+      case 'recoil': {
+        const d = this.queue.find((q) => q.type === 'displace' && q.kind === 'recoil');
+        return `${who} pushed ${tgt}'s pawn back${d ? ' ' + Math.max(0, d.from - d.to) : ''}`;
+      }
+      case 'turbo': return `${who} used Turbo`;
+      case 'reroll': return `${who} rerolled`;
+      case 'swap': {
+        const other = this.pname(this.powner(e.pawnIds?.[1]));
+        return `${who} swapped pawns with ${other}`;
+      }
+      case 'shield': return `${who} shielded a pawn`;
+      case 'freeze': return `${who} froze ${tgt}`;
+      case 'steal': return `${who} stole a card from ${tgt}`;
+      case 'mine': return `${who} placed a mine`;
+      case 'resurrect': return `${who} revived a pawn`;
+      case 'switch': return `${who} switched the turn order`;
+      default: return null;
+    }
   }
   private snd(fn: () => void) { if (!this.silent && !this.fast) fn(); }
   private setPawn(id: string, patch: Partial<ShownPawn>) {
@@ -206,6 +238,7 @@ export class Director {
         return;
       }
       case 'mine_explode': {
+        this.toast('mine', '#ff7a2f', `${this.pname(e.ownerId)} stepped on a mine`);
         this.setPawn(e.pawnId, { progress: 0, ms: 560, fly: true });
         this.addFx({ kind: 'burst', at: `tile:${e.tile}`, tone: 'mine', dur: 700 });
         this.snd(sfx.mine);
@@ -261,8 +294,10 @@ export class Director {
         if (e.targetId) targets.push(`avatar:${e.targetId}`);
         if (!targets.length) targets.push(`avatar:${e.playerId}`);
         for (const to of targets) this.addFx({ kind: 'flight', from, to, icon: e.card, dur: 450 });
-        this.snd(sfx.card);
+        this.snd((sfx as Record<string, () => void>)[e.card === 'freeze' ? 'card' : e.card === 'mine' ? 'minePlace' : e.card] ?? sfx.card);
         haptic(10);
+        // a dodged card gets the Dodge notice instead
+        if (this.queue[0]?.type !== 'dodge') { const t = this.cardText(e); if (t) this.toast(e.card, '#ffd23f', t); }
         this.emit();
         await this.sleep(rm ? 150 : 460);
         return;
@@ -272,16 +307,19 @@ export class Director {
         {
           const who = this.pub?.players.find((p) => p.id === e.playerId)?.name ?? 'Someone';
           const what = e.card === 'mine' ? 'the mine' : (CARDS as any)[e.card]?.name ?? 'the card';
-          this.toast('dodge', '#2fd07b', `${who} dodged ${what}`);
+          this.toast('dodge', '#2fd07b', e.card === 'mine' ? `${who} dodged the mine` : `${who} dodged ${this.pname(e.actorId)}'s ${what}`);
         }
-        this.snd(sfx.pop);
+        this.snd(sfx.dodge);
         this.emit();
         await this.sleep(rm ? 300 : 900);
         return;
       }
       case 'freeze': {
         this.addFx({ kind: 'burst', at: `avatar:${e.playerId}`, tone: 'freeze', dur: 700 });
+        this.shown = { ...this.shown, frozen: { ...this.shown.frozen, [e.playerId]: true } };
+        this.snd(sfx.freeze);
         this.emit();
+        await this.sleep(rm ? 150 : 600);
         return;
       }
       case 'steal': {
@@ -299,7 +337,7 @@ export class Director {
         return;
       }
       case 'card_draw': {
-        this.addFx({ kind: 'flight', from: 'die', to: `avatar:${e.playerId}`, icon: 'card', dur: 500 });
+        this.addFx({ kind: 'flight', from: e.tile !== undefined ? `tile:${e.tile}` : 'die', to: `avatar:${e.playerId}`, icon: 'card', dur: 500 });
         this.emit();
         return;
       }
@@ -307,10 +345,22 @@ export class Director {
         if (e.playerId === this.viewerId && !this.silent) { sfx.turn(); }
         return;
       }
-      case 'turn_skipped': this.toast(e.reason === 'frozen' ? 'freeze' : 'zzz', e.reason === 'frozen' ? '#7fd8ff' : '#9aa1d6'); this.emit(); await this.sleep(300); return;
-      case 'three_sixes': this.toast('lock', '#ff4d5e'); this.emit(); await this.sleep(500); return;
+      case 'turn_skipped': {
+        if (e.reason === 'frozen') {
+          this.shown = { ...this.shown, frozen: { ...this.shown.frozen, [e.playerId]: false } };
+          this.snd(sfx.thaw);
+          this.emit();
+          await this.sleep(rm ? 200 : 900);
+          return;
+        }
+        this.emit(); await this.sleep(300); return;
+      }
+      case 'three_sixes': this.emit(); await this.sleep(500); return;
       case 'no_move': this.shown = { ...this.shown, noMoveAt: Date.now() }; this.emit(); return;
-      case 'extra_roll': this.toast('bolt', '#ffd23f'); this.emit(); return;
+      case 'extra_roll': return;
+      case 'left': this.toast('nomove', '#9aa1d6', `${this.pname(e.playerId)} left`); this.emit(); return;
+      case 'conn': if (!e.connected) { this.toast('nomove', '#9aa1d6', `${this.pname(e.playerId)} went offline`); this.emit(); } return;
+      case 'event_end': this.toast(e.eventId, '#a66bff', `${EVENT_NAMES[e.eventId as keyof typeof EVENT_NAMES]} ended`); this.emit(); return;
       case 'event_start': this.toast(e.eventId, '#a66bff', EVENT_NAMES[e.eventId as keyof typeof EVENT_NAMES]); this.snd(sfx.pop); this.emit(); await this.sleep(rm ? 300 : 1300); return;
       case 'tax_none': this.toast('leadertax', '#a66bff', 'Leader has nothing to lose'); this.emit(); await this.sleep(rm ? 300 : 1200); return;
       case 'vote_result': this.snd(sfx.vote); return;

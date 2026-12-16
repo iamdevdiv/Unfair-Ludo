@@ -66,6 +66,7 @@ export class LudoRoom extends Room {
       if (m.pack && ['classic', 'chaos', 'anarchy'].includes(m.pack)) this.settings.pack = m.pack;
       if (m.timerSec && [20, 30, 45].includes(m.timerSec)) this.settings.timerSec = m.timerSec as 20 | 30 | 45;
       if (m.maxPlayers && m.maxPlayers >= 2 && m.maxPlayers <= 8) this.settings.maxPlayers = Math.max(m.maxPlayers, this.lobby.length);
+      if (typeof m.headStart === 'boolean') this.settings.headStart = m.headStart;
       this.sendLobby();
     });
     this.onMessage('start', (client) => {
@@ -135,7 +136,8 @@ export class LudoRoom extends Room {
     if (this.game) this.dispatch({ type: 'SET_CONN', playerId: id, connected: false });
     else this.sendLobby();
     try {
-      const back = await this.allowReconnection(client, 60);
+      // hold the seat for minutes, not seconds: a backgrounded phone or a flaky connection can be gone a while
+      const back = await this.allowReconnection(client, this.game ? 300 : 600);
       const q = this.lp(id);
       if (q) q.connected = true;
       if (this.game) this.dispatch({ type: 'SET_CONN', playerId: id, connected: true });

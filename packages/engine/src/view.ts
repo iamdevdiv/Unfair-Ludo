@@ -7,6 +7,7 @@ export function publicView(S: GameState): PublicState {
     phase: S.phase,
     round: S.round,
     activeSeat: S.activeSeat,
+    dir: S.dir,
     activeId: S.players[S.activeSeat].id,
     dice: S.dice,
     roll: S.roll,

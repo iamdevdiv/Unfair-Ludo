@@ -51,12 +51,28 @@ export function ShapeGlyph({ shape, r = 1, flat = false }: { shape: number; r?: 
   );
 }
 
+
+/** Classic Ludo pawn (round head, tapered body, flat base) in a seat's colour, centred on 0,0 and about 0.54 wide x 0.8 tall at scale 1. */
+export function PawnGlyph({ shape, scale = 1, flat = false, star = false }: { shape: number; scale?: number; flat?: boolean; star?: boolean }) {
+  const c = COLORS[shape], d = DARK[shape];
+  return (
+    <g transform={`scale(${scale})`}>
+      {!flat && <ellipse cx={0} cy={0.35} rx={0.3} ry={0.09} fill="#000" opacity={0.35} />}
+      <path d="M-0.27,0.34C-0.27,0.15 -0.12,0.06 -0.1,-0.1L0.1,-0.1C0.12,0.06 0.27,0.15 0.27,0.34Z" fill={c} stroke={d} strokeWidth={0.05} strokeLinejoin="round" />
+      <ellipse cx={0} cy={-0.1} rx={0.15} ry={0.05} fill={d} />
+      <circle cx={0} cy={-0.26} r={0.17} fill={c} stroke={d} strokeWidth={0.05} />
+      <ellipse cx={-0.06} cy={-0.31} rx={0.06} ry={0.04} fill="#fff" opacity={0.5} />
+      {star && <path d="M0,0.1L0.035,0.19L0.13,0.19L0.055,0.245L0.085,0.33L0,0.28L-0.085,0.33L-0.055,0.245L-0.13,0.19L-0.035,0.19Z" fill="#ffd23f" stroke="#b8791a" strokeWidth={0.015} />}
+    </g>
+  );
+}
+
 /** A tiny standalone token (HTML context): shape + color on a dark disc. */
 export function Token({ shape, size = 36, style, ring, flat }: { shape: number; size?: number; style?: CSSProperties; ring?: boolean; flat?: boolean }) {
   return (
     <svg width={size} height={size} viewBox="-1.5 -1.5 3 3" style={style} aria-hidden>
       {ring && <circle r={1.42} fill="none" stroke={COLORS[shape]} strokeWidth={0.14} />}
-      <ShapeGlyph shape={shape} r={0.95} flat={flat} />
+      <g transform={`translate(0 ${flat ? 0.08 : 0.015})`}><PawnGlyph shape={shape} scale={1.75} flat={flat} /></g>
     </svg>
   );
 }

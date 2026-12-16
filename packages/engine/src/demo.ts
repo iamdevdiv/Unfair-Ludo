@@ -29,11 +29,13 @@ interface Setup {
   shield?: Record<string, number>;
   vote?: EventId;
   round?: number;
+  /** number of players (default 2) */
+  n?: number;
 }
 
 function fixture(s: Setup): GameState {
   const { state: S } = createGame(
-    { players: [{ id: 'p0', name: 'You', colorShape: 0 }, { id: 'p1', name: 'Rival', colorShape: 1 }], settings: { pack: 'chaos', timerSec: 45, maxPlayers: 8 } },
+    { players: [{ id: 'p0', name: 'You', colorShape: 0 }, { id: 'p1', name: 'Rival', colorShape: 1 }, { id: 'p2', name: 'Third', colorShape: 2 }].slice(0, s.n ?? 2), settings: { pack: 'chaos', timerSec: 45, maxPlayers: 8 } },
     mulberry32(11),
   );
   S.draft = null;
@@ -177,6 +179,14 @@ export const DEMOS: DemoScript[] = [
     steps: [
       { cursor: { k: 'card', card: 'resurrect' } },
       { cursor: { k: 'check' }, act: act('p0', { type: 'PLAY_CARD', card: 'resurrect', targets: { pawnIds: ['p0:0'] } }) },
+    ],
+  },
+  {
+    id: 'switch',
+    build: () => fixture({ pawns: { 'p0:0': 5, 'p1:0': 20 }, hands: { p0: ['switch'] }, n: 3 }),
+    steps: [
+      { cursor: { k: 'card', card: 'switch' } },
+      { cursor: { k: 'check' }, act: act('p0', { type: 'PLAY_CARD', card: 'switch' }) },
     ],
   },
   {

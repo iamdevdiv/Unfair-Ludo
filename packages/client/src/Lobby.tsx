@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { PACKS, type PackId } from '@ludo/engine';
 import { Icon } from './icons';
 import { COLORS, Token } from './shapes';
-import { createRoom, joinRoom, leaveRoom, send, useApp } from './store';
+import { createRoom, joinRoom, lastSession, leaveRoom, rejoinLast, send, useApp } from './store';
 
 const PACK_NAME: Record<PackId, string> = { classic: 'Classic', chaos: 'Chaos', anarchy: 'Anarchy' };
 const PACK_TEXT: Record<PackId, string> = {
   classic: 'Almost normal Ludo. Only 4 gentle cards (Shield, Reroll, Turbo, Revive). No wild die, no events.',
-  chaos: 'All 11 cards, a rare wild die, and a random event every few rounds.',
+  chaos: 'All 12 cards, a rare wild die, and a random event every few rounds.',
   anarchy: 'Pure mayhem. Attack cards (Hijack, Recoil, Freeze, Steal) show up more, you pick 2 cards, hold 4, and events come often.',
 };
 const PACK_ICON: Record<PackId, string> = { classic: 'shield', chaos: 'bolt', anarchy: 'mine' };
@@ -18,6 +18,7 @@ export function Home() {
   const [code, setCode] = useState(() => new URLSearchParams(location.search).get('room')?.toUpperCase().slice(0, 4) ?? '');
   const [tab, setTab] = useState<'create' | 'join'>(() => (new URLSearchParams(location.search).get('room') ? 'join' : 'create'));
   const busy = app.status === 'connecting';
+  const [last, setLast] = useState(() => lastSession());
   const nm = name.trim().slice(0, 14);
   const remember = () => localStorage.setItem('unfairludo.name', nm);
   return (
@@ -26,6 +27,13 @@ export function Home() {
         <div className="logo-pawns">{[0, 1, 2, 3].map((i) => <Token key={i} shape={i} size={44} />)}</div>
         <h1><span>UNFAIR</span><span className="l2">LUDO</span></h1>
       </div>
+      {last && !busy && (
+        <div className="rejoin">
+          <span>Rejoin room <b>{last.code}</b></span>
+          <button className="btn primary" onClick={() => { void rejoinLast(); }}>Rejoin</button>
+          <button className="btn icon round" aria-label="dismiss" onClick={() => { localStorage.removeItem('unfairludo.last'); setLast(null); }}><Icon name="x" size={16} /></button>
+        </div>
+      )}
       <input className="field" value={name} maxLength={14} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="off" />
       <div className="seg home-tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'create'} className={tab === 'create' ? 'on' : ''} onClick={() => setTab('create')}><Icon name="plus" size={20} /><span>Create</span></button>
@@ -62,7 +70,6 @@ export function Lobby() {
   if (!lobby) return <div className="home"><Icon name="hourglass" size={36} /></div>;
   const me = lobby.players.find((p) => p.id === app.playerId);
   const host = lobby.hostId === app.playerId;
-  const taken = new Set(lobby.players.map((p) => p.colorShape));
   const readyAll = lobby.players.filter((p) => p.connected).every((p) => p.ready || p.id === lobby.hostId);
   const share = `${location.origin}${location.pathname}?room=${lobby.code}`;
   const set = (patch: object) => send('settings', patch);
@@ -83,15 +90,6 @@ export function Lobby() {
         }}>
           <Icon name={copied === 'link' ? 'check' : 'share'} size={18} color="#1a1d3b" /><span>{copied === 'link' ? 'Copied' : 'Invite'}</span>
         </button>
-      </div>
-
-      <div className="lbl">Pick your shape</div>
-      <div className="slots">
-        {Array.from({ length: 8 }, (_, i) => (
-          <button key={i} style={{ ['--seat' as any]: COLORS[i] }} className={`slot ${me?.colorShape === i ? 'on' : ''}`} disabled={taken.has(i) && me?.colorShape !== i} onClick={() => send('slot', { colorShape: i })}>
-            <Token shape={i} size={26} />
-          </button>
-        ))}
       </div>
 
       {host && (
@@ -117,6 +115,11 @@ export function Lobby() {
               </div>
             </div>
           </div>
+          <div className="lbl">Head start</div>
+          <div className="seg">
+            <button className={!lobby.settings.headStart ? 'on' : ''} onClick={() => set({ headStart: false })}><span>Off</span></button>
+            <button className={lobby.settings.headStart ? 'on' : ''} onClick={() => set({ headStart: true })}><span>1 pawn out</span></button>
+          </div>
         </div>
       )}
       {!host && (
@@ -124,6 +127,7 @@ export function Lobby() {
           <div className="pack-info"><Icon name={PACK_ICON[lobby.settings.pack]} size={20} color="var(--accent)" /><span>{PACK_TEXT[lobby.settings.pack]}</span></div>
           <span className="ro-pill"><Icon name={PACK_ICON[lobby.settings.pack]} size={18} />{PACK_NAME[lobby.settings.pack]} cards</span>
           <span className="ro-pill"><Icon name="hourglass" size={18} />{lobby.settings.timerSec}s per turn</span>
+          {lobby.settings.headStart && <span className="ro-pill"><Icon name="bolt" size={18} />Head start</span>}
           <span className="ro-pill"><Icon name="users" size={18} />up to {lobby.settings.maxPlayers}</span>
         </div>
       )}

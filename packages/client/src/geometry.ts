@@ -156,7 +156,7 @@ export function buildGeo(A: number, viewerWedge: number): Geo {
     return `0,0 ${a.x.toFixed(3)},${a.y.toFixed(3)} ${b.x.toFixed(3)},${b.y.toFixed(3)}`;
   });
   const xs = verts.map((p) => p.x), ys = verts.map((p) => p.y);
-  const pad = 0.35;
+  const pad = 0.28;
   const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
   const geo: Geo = { A, T, ap, Ap, vb: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, phi, tiles, lanes, lanesRot, finish, bases, outer, center, centerTris, rb };
   cache.set(key, geo);

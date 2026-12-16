@@ -3,7 +3,7 @@ import type { CardId, EventId } from '@ludo/engine';
 /** Short plain-language descriptions shown next to cards and events. */
 export const CARD_TEXT: Record<CardId, string> = {
   hijack: "Use your roll to move another player's pawn forward.",
-  recoil: "Use your roll to push another player's pawn backward.",
+  recoil: "Use your roll to push another player's pawn backward. It captures what it lands on.",
   turbo: 'Move one of your pawns double the roll.',
   reroll: 'Throw the die again.',
   swap: 'Swap the places of two pawns.',
@@ -13,6 +13,7 @@ export const CARD_TEXT: Record<CardId, string> = {
   steal: 'Take a card from another player.',
   mine: 'Hide a trap on a tile. Whoever lands there is sent home.',
   resurrect: 'Bring one pawn from your base onto the start tile.',
+  switch: 'Reverse the order of turns.',
 };
 
 export const EVENT_TEXT: Record<EventId, string> = {
