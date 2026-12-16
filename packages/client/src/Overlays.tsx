@@ -114,8 +114,8 @@ export function VoteOverlay({ pub, me, timer }: { pub: PublicState; me: PrivateS
         {timer && !res && <TimerPie size={30} color="var(--accent)" ms={timer.ms} delay={timer.delay} id={timer.id} />}
       </div>
       <div className="sheet-title vote-title">
-        <Icon name={res ? 'check' : 'users'} size={22} color="var(--accent)" />
-        <span>{res ? 'The votes are in!' : mine !== null ? 'Waiting for the others to vote' : 'Vote for the next event'}</span>
+        <Icon name={v.auto ? 'die' : res ? 'check' : 'users'} size={22} color="var(--accent)" />
+        <span>{v.auto ? 'The game picks the next event!' : res ? 'The votes are in!' : mine !== null ? 'Waiting for the others to vote' : 'Vote for the next event'}</span>
       </div>
       <div className="vote-cards">
         {v.options.map((e, i) => (
@@ -124,7 +124,7 @@ export function VoteOverlay({ pub, me, timer }: { pub: PublicState; me: PrivateS
             <EventArt id={e} size={84} />
             <span className="vote-name">{EVENT_NAMES[e]}</span>
             <span className="card-desc">{EVENT_TEXT[e]}</span>
-            {res && <span className="vote-count">{res.counts[i]}</span>}
+            {res && !v.auto && <span className="vote-count">{res.counts[i]}</span>}
           </button>
         ))}
       </div>

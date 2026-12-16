@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CARDS, EMOJIS, EVENT_NAMES, PACKS, type CardId, type PackId, type PublicState, type TargetSpec } from '@ludo/engine';
 import { Board } from './Board';
 import { DieView } from './Die';
@@ -41,6 +41,21 @@ function HandCard({ card, state, selected, discarding, onTap, onLong, timer, rea
       {reason && <span className="reason"><Icon name={REASON_ICON[reason] ?? 'nomove'} size={18} color="#fff" /></span>}
     </button>
   );
+}
+
+/** Notice text: keeps its normal size when it fits, shrinks only as much as a long message needs (never cut off). */
+function ToastText({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const fit = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.fontSize = '';
+    let fs = parseFloat(getComputedStyle(el).fontSize);
+    while (el.scrollWidth > el.clientWidth + 0.5 && fs > 9) { fs -= 0.5; el.style.fontSize = `${fs}px`; }
+  }, []);
+  useLayoutEffect(fit, [text, fit]);
+  useEffect(() => { window.addEventListener('resize', fit); return () => window.removeEventListener('resize', fit); }, [fit]);
+  return <span className="toast-text" ref={ref}>{text}</span>;
 }
 
 export function Game() {
@@ -267,7 +282,7 @@ export function Game() {
 
   const overlay = phaseOverlay ?? (emoji ? 'emoji' : drawer ? 'drawer' : null);
   // before the roll, the resting die/dice already match the round: two dice during Double, one otherwise
-  const diceWant = pub.activeEvent?.id === 'double' ? 2 : 1;
+  const diceWant = pub.activeEvent?.id === 'double' && !pub.activeEvent.served.includes(pub.activeId) ? 2 : 1;
   const restDice = pub.phase === 'TURN_ROLL' && shown.settled && (!shown.dice || shown.dice.length !== diceWant)
     ? Array.from({ length: diceWant }, (_, i) => shown.dice?.[i] ?? shown.dice?.[0] ?? { face: 1 as const, value: 1 })
     : shown.dice;
@@ -290,9 +305,9 @@ export function Game() {
           {pub.activeEvent && <EventChip id={pub.activeEvent.id} onLong={() => { setRulesFocus(pub.activeEvent!.id); setDrawer('rules'); }} />}
           {app.status === 'offline' && <span className="chip-off"><Icon name="wifioff" size={18} color="var(--accent)" /></span>}
           {pub.phase === 'CAPTURE' && pub.capture && ready && pub.activeId === playerId && (
-            <div className="toast wait-toast"><Icon name="capture" size={22} color="#ff4d5e" /><span className="toast-text">Tap a pawn to send home</span>{tv?.kind === 'capture' && <TimerBar ms={tv.ms} delay={tv.delay} id={tv.id} />}</div>
+            <div className="toast wait-toast"><Icon name="capture" size={22} color="#ff4d5e" /><ToastText text="Tap a pawn to send home" />{tv?.kind === 'capture' && <TimerBar ms={tv.ms} delay={tv.delay} id={tv.id} />}</div>
           )}
-          {shown.toast && <div className="toast" key={shown.toast.id} style={{ ['--tc' as any]: shown.toast.color }}><Icon name={shown.toast.icon} size={26} color={shown.toast.color} />{shown.toast.text && <span className="toast-text">{shown.toast.text}</span>}</div>}
+          {shown.toast && <div className="toast" key={shown.toast.id} style={{ ['--tc' as any]: shown.toast.color, animationDuration: `${shown.toast.ms}ms` }}><Icon name={shown.toast.icon} size={26} color={shown.toast.color} />{shown.toast.text && <ToastText text={shown.toast.text} />}</div>}
         </div>
         <button className="btn icon round" onClick={() => setDrawer('settings')} aria-label="settings" disabled={!!phaseOverlay}><Icon name="gear" size={24} /></button>
       </div>

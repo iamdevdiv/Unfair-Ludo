@@ -21,7 +21,7 @@ export interface Shown {
   settled: boolean;
   fx: Fx[];
   noMoveAt: number;
-  toast: { id: number; icon: string; color: string; text?: string } | null;
+  toast: { id: number; icon: string; color: string; text?: string; ms: number } | null;
   tick: number;
   log: { id: number; icon: string }[];
   /** playerId → home base frosted over (follows the freeze / thaw events, not the confirmed state) */
@@ -87,7 +87,7 @@ export class Director {
     const pawns: Record<string, ShownPawn> = {};
     for (const p of pub.pawns) pawns[p.id] = { progress: p.progress, ms: 0, hop: this.shown.pawns[p.id]?.hop ?? 0, shield: p.shield, fly: false };
     const frozen: Record<string, boolean> = {};
-    for (const q of pub.players) if (q.frozen) frozen[q.id] = true;
+    for (const q of pub.players ?? []) if (q.frozen) frozen[q.id] = true; // reset / retry pass a bare placeholder state with no players
     this.shown = { ...this.shown, pawns, dice: pub.dice, settled: true, fx: keepFx ? this.shown.fx : [], frozen };
   }
 
@@ -141,10 +141,21 @@ export class Director {
   }
   private toast(icon: string, color = '#ffd23f', text?: string) {
     if (this.fast) return;
-    const id = ++this.fxSeq;
-    this.shown = { ...this.shown, toast: { id, icon, color, text } };
+    const ms = text ? Math.min(6500, 3600 + text.length * 60) : 2400; // longer notices stay longer
+    // notices queue up and show one after another, so a new one never wipes out one that is still being read
+    this.toastQ.push({ icon, color, text, ms });
+    if (this.toastQ.length > 4) this.toastQ.splice(0, this.toastQ.length - 4); // keep it current: drop the oldest waiting ones
+    if (!this.shown.toast) this.nextToast();
+  }
+  private toastQ: { icon: string; color: string; text?: string; ms: number }[] = [];
+  private nextToast() {
+    const n = this.toastQ.shift();
+    if (!n) { this.shown = { ...this.shown, toast: null }; this.emit(); return; }
+    const ms = this.toastQ.length ? Math.min(n.ms, 2600) : n.ms; // others are waiting: don't hold the line
+    this.shown = { ...this.shown, toast: { id: ++this.fxSeq, icon: n.icon, color: n.color, text: n.text, ms } };
+    this.emit();
     if (this.toastTimer) clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => { this.shown = { ...this.shown, toast: null }; this.emit(); }, text ? 2600 : 1800);
+    this.toastTimer = setTimeout(() => this.nextToast(), ms);
   }
   private pname(id?: string | null) { return this.pub?.players.find((p) => p.id === id)?.name ?? 'Someone'; }
   private powner(pawnId?: string) { return this.pub?.pawns.find((p) => p.id === pawnId)?.ownerId ?? null; }

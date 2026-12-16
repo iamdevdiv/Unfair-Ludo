@@ -15,7 +15,9 @@ export const P = (S: GameState, id: string): Player => S.players.find((p) => p.i
 export const activeP = (S: GameState): Player => S.players[S.activeSeat];
 export const livePawns = (S: GameState): Pawn[] => S.pawns.filter((p) => !p.gone);
 export const finishProgress = (S: GameState) => S.T + FINISH_OFFSET;
-const evId = (S: GameState): EventId | null => S.activeEvent?.id ?? null;
+/** the event that applies to the active player's turn right now: an event works once on each player's turn, so a player who already had it
+ *  (a Switch can bring them round again) plays that turn normally */
+const evId = (S: GameState): EventId | null => (S.activeEvent && !S.activeEvent.served.includes(activeP(S).id) ? S.activeEvent.id : null);
 
 export function tileOf(S: GameState, pawn: Pawn): number | null {
   if (pawn.gone || pawn.progress < 1 || pawn.progress >= S.T) return null;
@@ -62,7 +64,7 @@ export function createGame(
   for (const pl of players) for (let k = 0; k < 4; k++) pawns.push({ id: `${pl.id}:${k}`, ownerId: pl.id, progress: k === 0 && init.settings.headStart ? 1 : 0, shield: 0, gone: false });
   const S: GameState = {
     phase: 'DRAFT', round: 0, activeSeat: 0, dir: 1, consecutiveSixes: 0, dice: null, roll: null, wildPending: false,
-    cyc: newCycle(1), players, pawns, mines: [], activeEvent: null, lastEventId: null,
+    cyc: newCycle(1), players, pawns, mines: [], activeEvent: null, lastEventId: null, eventSlots: 0, votedEvents: [],
     lastHijackVictimId: null, lastRecoilVictimId: null, settings: init.settings, pack, arms, T,
     draft: null, vote: null, reaction: null, discard: null, capture: null, timer: null, timerSeq: 0, eventSeq: 0,
     turnTimedOut: false, winner: null, ranking: [],
@@ -541,6 +543,7 @@ function beginTurn(c: Ctx, depth = 0) {
     p.frozen = false;
     p.thawImmune = true;
     c.emit('turn_skipped', { playerId: p.id, reason: 'frozen' });
+    serveEvent(c, p);
     advance(c, depth + 1);
     return;
   }
@@ -550,10 +553,23 @@ function beginTurn(c: Ctx, depth = 0) {
   }
   if (p.afk && !everyoneAfk && depth < 20) {
     c.emit('turn_skipped', { playerId: p.id, reason: 'afk' });
+    serveEvent(c, p);
     advance(c, depth + 1);
     return;
   }
   enterRoll(c, animLead(c));
+}
+
+/** An event lasts one turn for every player, not a number of rounds: a Switch can send the turn order back over players who already had it
+ *  and skip ones who did not. It ends once every player still in the game has had their turn under it (a skipped turn counts). */
+function serveEvent(c: Ctx, p: Player) {
+  const S = c.S, ev = S.activeEvent;
+  if (!ev) return;
+  if (!ev.served.includes(p.id)) ev.served.push(p.id);
+  if (activePlayers(S).every((q) => ev.served.includes(q.id))) {
+    c.emit('event_end', { eventId: ev.id });
+    S.activeEvent = null;
+  }
 }
 
 function advance(c: Ctx, depth = 0) {
@@ -578,6 +594,7 @@ function endTurn(c: Ctx) {
   p.thawImmune = false;
   c.emit('turn_end', { playerId: p.id });
   S.wildPending = false;
+  serveEvent(c, p);
   advance(c);
 }
 
@@ -585,10 +602,6 @@ function startRound(c: Ctx) {
   const S = c.S;
   S.round++;
   c.emit('round_start', { round: S.round });
-  if (S.activeEvent && S.activeEvent.endsAtRound <= S.round) {
-    c.emit('event_end', { eventId: S.activeEvent.id });
-    S.activeEvent = null;
-  }
   S.mines = S.mines.map((m) => ({ ...m, roundsLeft: m.roundsLeft - 1 })).filter((m) => m.roundsLeft > 0);
   if (S.pack.rubber && S.round >= 3) {
     const act = activePlayers(S);
@@ -603,11 +616,20 @@ function startRound(c: Ctx) {
   const iv = S.pack.eventInterval;
   // no event while every pawn is still in its base: that round's vote does not happen at all (nothing is queued for later)
   if (iv && S.round % iv === 0 && S.pawns.some((p) => !p.gone && p.progress >= 1)) {
-    const pool = EVENT_IDS.filter((e) => e !== S.lastEventId);
-    S.vote = { options: shuffle(c.rng, pool).slice(0, 3), votes: {}, result: null };
+    // events come in turns: the players vote, then the game picks one at random, and so on
+    const auto = S.eventSlots % 2 === 1;
+    S.eventSlots++;
+    let pool = EVENT_IDS.filter((e) => e !== S.lastEventId);
+    if (auto) {
+      // the game's pick never repeats an event the players already voted in (once all of them have been, the list starts over)
+      const fresh = pool.filter((e) => !S.votedEvents.includes(e));
+      if (fresh.length) pool = fresh; else S.votedEvents = [];
+    }
+    S.vote = { options: shuffle(c.rng, pool).slice(0, 3), votes: {}, result: null, auto };
     S.phase = 'EVENT_VOTE';
-    c.emit('vote_start', { options: S.vote.options });
-    setTimer(c, 'vote', TIMING.voteMs, 0);
+    c.emit('vote_start', { options: S.vote.options, auto });
+    if (auto) resolveVote(c); // nobody votes: every option is level, so the draw picks one (the spinner shows it)
+    else setTimer(c, 'vote', TIMING.voteMs, 0);
   }
 }
 
@@ -621,6 +643,7 @@ function resolveVote(c: Ctx) {
   const tied = counts.map((n, i) => (n === max ? i : -1)).filter((i) => i >= 0);
   const win = tied[rint(c.rng, tied.length)];
   v.result = { eventId: v.options[win], counts, tied };
+  if (!v.auto && !S.votedEvents.includes(v.result.eventId)) S.votedEvents.push(v.result.eventId);
   c.emit('vote_result', { eventId: v.options[win], counts, tied, options: v.options });
   setTimer(c, 'eventshow', TIMING.eventShowMs, 0);
 }
@@ -630,7 +653,8 @@ function applyEvent(c: Ctx) {
   const id = S.vote!.result!.eventId;
   S.vote = null;
   S.phase = 'TURN_ROLL';
-  S.activeEvent = { id, endsAtRound: S.round + 1 };
+  if (S.activeEvent) c.emit('event_end', { eventId: S.activeEvent.id }); // one that a Switch left unfinished makes way for the new one
+  S.activeEvent = { id, served: [] };
   S.lastEventId = id;
   c.emit('event_start', { eventId: id });
   if (id === 'cardrain') {

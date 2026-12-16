@@ -32,7 +32,7 @@ export const PACKS: Record<PackId, PackConfig> = {
   },
   chaos: {
     pool: [...CARD_IDS], boost: [],
-    draftPicks: 1, handLimit: 3, wild: true, eventInterval: 5, rubber: false,
+    draftPicks: 1, handLimit: 3, wild: true, eventInterval: 3, rubber: false,
   },
   anarchy: {
     pool: [...CARD_IDS], boost: ['hijack', 'recoil', 'freeze', 'steal'],

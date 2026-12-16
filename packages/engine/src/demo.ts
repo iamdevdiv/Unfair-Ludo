@@ -47,7 +47,7 @@ function fixture(s: Setup): GameState {
     id, ownerId: id.split(':')[0], progress, shield: s.shield?.[id] ?? 0, gone: false,
   }));
   for (const p of S.players) p.hand = (s.hands?.[p.id] ?? []).slice();
-  if (s.event) S.activeEvent = { id: s.event, endsAtRound: S.round + 1 };
+  if (s.event) S.activeEvent = { id: s.event, served: [] };
   if (s.mine) S.mines = [{ tile: s.mine.tile, ownerId: s.mine.owner, roundsLeft: 10 }];
   if (s.vote) {
     S.phase = 'EVENT_VOTE';

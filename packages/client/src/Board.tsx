@@ -91,6 +91,21 @@ function BaseTag({ t, q, max, ctl, h: hd }: { t: Geo['tags'][number]; q: PublicS
   );
 }
 
+/** The centre circle's pointer: turns to face whoever's turn it is (always the short way round). */
+function TurnArrow({ ang, color }: { ang: number; color: string }) {
+  const cur = useRef(ang);
+  cur.current += ((((ang - cur.current + 180) % 360) + 360) % 360) - 180;
+  return (
+    <g pointerEvents="none">
+      <g style={{ transform: `rotate(${cur.current}deg)`, transition: 'transform .5s cubic-bezier(.3,1.3,.5,1)' }}>
+        <path d="M0.6,-0.5 L1.5,0 L0.6,0.5 Z" fill={color} stroke="#0b0d28" strokeWidth={0.14} strokeLinejoin="round" />
+        <circle r={0.78} fill="#fff8e8" stroke="#0b0d28" strokeWidth={0.14} />
+      </g>
+      <path d={STAR} fill="var(--star)" stroke="#b8791a" strokeWidth={0.05} transform="scale(1.7)" />
+    </g>
+  );
+}
+
 interface SeatInfo { wedge: number; shape: number }
 
 /** static layer: never re-renders while pawns hop */
@@ -145,13 +160,11 @@ const Tiles = memo(function Tiles({ geo, seats }: { geo: Geo; seats: SeatInfo[] 
       {geo.tiles.map((t, i) => {
         return (
           <g key={i} transform={`translate(${t.x.toFixed(3)} ${t.y.toFixed(3)})`}>
-            <rect x={-0.47} y={-0.4} width={0.94} height={0.94} rx={0.17} fill="#0b0d28" opacity={0.55} />
-            <rect x={-0.47} y={-0.47} width={0.94} height={0.94} rx={0.17} fill={isCardTile(i) && !t.safe && !t.start ? '#6c6892' : '#c9bd9f'} />
-            <rect x={-0.47} y={-0.47} width={0.94} height={0.84} rx={0.17} fill={isCardTile(i) && !t.safe && !t.start ? '#cfcce0' : '#f6efdf'} />
+            <rect x={-0.47} y={-0.47} width={0.94} height={0.94} rx={0.17} fill={isCardTile(i) && !t.safe && !t.start ? '#cfcce0' : '#f6efdf'} />
             <rect x={-0.38} y={-0.4} width={0.76} height={0.22} rx={0.1} fill="#fff" opacity={0.7} />
-            {(t.safe || t.start) && <path d={STAR} fill="none" stroke="#5b3aa8" strokeWidth={0.055} strokeLinejoin="round" transform="translate(0 -0.013) scale(1.15)" />}
+            {(t.safe || t.start) && <path d={STAR} fill="none" stroke="#5b3aa8" strokeWidth={0.055} strokeLinejoin="round" transform="scale(1.15)" />}
             {isCardTile(i) && !t.safe && !t.start && (
-              <g transform="translate(0 -0.05) rotate(-12)">
+              <g transform="rotate(-12)">
                 <rect x={-0.15} y={-0.23} width={0.3} height={0.46} rx={0.06} fill="#fff" stroke="#5b3aa8" strokeWidth={0.05} />
                 <path d="M-0.04,0.06L0,-0.1L0.04,0.06Z M-0.07,0.1h0.14" fill="#5b3aa8" stroke="#5b3aa8" strokeWidth={0.04} strokeLinejoin="round" />
               </g>
@@ -162,9 +175,9 @@ const Tiles = memo(function Tiles({ geo, seats }: { geo: Geo; seats: SeatInfo[] 
       {wedges.map((w) => {
         const sh = byWedge.get(w);
         return geo.lanes[w].map((p, k) => (
-          <g key={`l${w}.${k}`} transform={`rotate(${geo.lanesRot[w]} ${p.x} ${p.y})`}>
+          <g key={`l${w}.${k}`}>
             <rect x={p.x - 0.47} y={p.y - 0.47} width={0.94} height={0.94} rx={0.17} fill={sh === undefined ? '#3a4072' : DARK[sh]} opacity={sh === undefined ? 0.4 : 1} />
-            <rect x={p.x - 0.47} y={p.y - 0.47} width={0.94} height={0.84} rx={0.17} fill={sh === undefined ? '#4a507f' : COLORS[sh]} fillOpacity={sh === undefined ? 0.3 : 0.32 + k * 0.06} />
+            <rect x={p.x - 0.47} y={p.y - 0.47} width={0.94} height={0.94} rx={0.17} fill={sh === undefined ? '#4a507f' : COLORS[sh]} fillOpacity={sh === undefined ? 0.3 : 0.32 + k * 0.06} />
           </g>
         ));
       })}
@@ -396,6 +409,7 @@ export function Board(p: BoardProps) {
      <div ref={wrapRef} className="board-fit" style={{ ['--ratio' as any]: vb.w / vb.h }}>
       <svg viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label="board">
         <Tiles geo={geo} seats={seats} />
+        {activeOwner && pub.phase !== 'GAME_OVER' && <TurnArrow ang={(Math.atan2(geo.bases[activeOwner.wedge].cy, geo.bases[activeOwner.wedge].cx) * 180) / Math.PI} color={COLORS[activeOwner.colorShape]} />}
         {pub.players.map((q) => <Frost key={`fr${q.id}`} b={geo.bases[q.wedge]} on={!!shown.frozen[q.id]} />)}
         {pub.players.map((q) => <BaseTag key={`bt${q.id}`} t={geo.tags[q.wedge]} q={q} max={pub.handLimit} ctl={p.plates} h={hd} />)}
         {p.plates && pub.players.map((q) => <path key={`bh${q.id}`} d={roundPoly(geo.bases[q.wedge].poly, 0.9)} fill="transparent" pointerEvents="all" onPointerDown={() => hd.down(q.id)} onPointerUp={(e) => { const h = holdRef.current; if (h && h.fired) e.stopPropagation(); stopHold(); }} onPointerLeave={hd.cancel} onPointerCancel={hd.cancel} />)}

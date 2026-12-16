@@ -18,7 +18,7 @@ export function publicView(S: GameState): PublicState {
       handCount: p.hand.length, frozen: p.frozen, thawImmune: p.thawImmune, afk: p.afk, left: p.left, connected: p.connected,
     })),
     pawns: S.pawns.map((p) => ({ id: p.id, ownerId: p.ownerId, progress: p.progress, shield: p.shield, gone: p.gone })),
-    activeEvent: S.activeEvent,
+    activeEvent: S.activeEvent && { id: S.activeEvent.id, served: [...S.activeEvent.served] },
     settings: S.settings,
     arms: S.arms,
     T: S.T,
@@ -28,7 +28,7 @@ export function publicView(S: GameState): PublicState {
       ? { actorId: S.reaction.actorId, card: S.reaction.card, affected: S.reaction.affected, pawnIds: S.reaction.targets.pawnIds ?? [], playerId: S.reaction.targets.playerId }
       : null,
     draft: S.draft ? { kind: S.draft.kind, waiting: Object.entries(S.draft.entries).filter(([, e]) => !e.done).map(([id]) => id) } : null,
-    vote: S.vote ? { options: S.vote.options, voted: Object.keys(S.vote.votes), result: S.vote.result } : null,
+    vote: S.vote ? { options: S.vote.options, voted: Object.keys(S.vote.votes), result: S.vote.result, auto: !!S.vote.auto } : null,
     discardId: S.discard?.playerId ?? null,
     capture: S.capture ? { moverId: S.capture.pawnId, tile: S.capture.tile, options: S.capture.options } : null,
     winner: S.winner,

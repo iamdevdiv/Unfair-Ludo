@@ -66,6 +66,8 @@ export interface VoteState {
   options: EventId[];
   votes: Record<string, number>;
   result: null | { eventId: EventId; counts: number[]; tied: number[] };
+  /** the game picks at random (no voting): the result is set right away */
+  auto?: boolean;
 }
 export interface ReactionState {
   actorId: string;
@@ -107,8 +109,12 @@ export interface GameState {
   players: Player[];
   pawns: Pawn[];
   mines: Mine[];
-  activeEvent: { id: EventId; endsAtRound: number } | null;
+  activeEvent: { id: EventId; served: string[] } | null;
   lastEventId: EventId | null;
+  /** events come in turns: a vote, then one the game picks at random, and so on (counts the events held so far) */
+  eventSlots: number;
+  /** events that won a player vote so far: the game never picks these at random (until all have been voted in) */
+  votedEvents: EventId[];
   lastHijackVictimId: string | null;
   lastRecoilVictimId: string | null;
   settings: Settings;
@@ -187,7 +193,7 @@ export interface PublicState {
   cyc: { n: number; cardPlayed: boolean; cardMode: boolean; noMove: boolean; moved: boolean };
   players: PublicPlayer[];
   pawns: { id: string; ownerId: string; progress: number; shield: number; gone: boolean }[];
-  activeEvent: { id: EventId; endsAtRound: number } | null;
+  activeEvent: { id: EventId; served: string[] } | null;
   settings: Settings;
   arms: number;
   T: number;
@@ -195,7 +201,7 @@ export interface PublicState {
   timer: Timer | null;
   reaction: null | { actorId: string; card: CardId; affected: string[]; pawnIds: string[]; playerId?: string };
   draft: null | { kind: 'start' | 'six'; waiting: string[] };
-  vote: null | { options: EventId[]; voted: string[]; result: VoteState['result'] };
+  vote: null | { options: EventId[]; voted: string[]; result: VoteState['result']; auto: boolean };
   discardId: string | null;
   capture: null | { moverId: string; tile: number; options: string[] };
   winner: string | null;
