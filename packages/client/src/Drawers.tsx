@@ -76,7 +76,7 @@ export function RulebookDrawer({ focus, onClose }: { focus: string | null; onClo
         <div className="rule-grid">
           {EVENT_IDS.map((e) => (
             <button key={e} className={`rule-btn event ${sel === e ? 'on' : ''}`} onClick={() => setSel(e)} aria-label={EVENT_NAMES[e]}>
-              <EventArt id={e} size={34} /><span className="rule-cap">{EVENT_NAMES[e]}</span>
+              <EventArt id={e} size={34} />
             </button>
           ))}
         </div>

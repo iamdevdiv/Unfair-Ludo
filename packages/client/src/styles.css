@@ -920,12 +920,9 @@ body { font-weight: 600; }
 .dir-turn { animation: dirturn .8s cubic-bezier(.25,.9,.3,1) both; }
 @keyframes dirturn { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
-/* rules: events sit three to a row; a lone last one is centred */
-.rule-grid:has(.rule-btn.event) { grid-template-columns: repeat(6, 1fr); }
-.rule-btn.event { grid-column: span 2; }
-.rule-btn.event:last-child:nth-child(3n + 1) { grid-column: 3 / span 2; }
-/* two left over in the last row: centre them as a pair */
-.rule-btn.event:nth-last-child(2):nth-child(3n + 1) { grid-column: 2 / span 2; }
+/* rules: events are icon-only tiles like the cards (the name shows once picked); 5 per row makes two full rows for 10 events */
+.rule-grid:has(.rule-btn.event) { grid-template-columns: repeat(5, 1fr); }
+.rule-btn.event { display: grid; place-items: center; padding: 0; }
 
 /* throw-away badge on the selected card: tap once to arm, again to discard */
 .trash-badge { position: absolute; top: -10px; right: -9px; z-index: 6; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #3a4096; border: 2px solid #ffffff55; box-shadow: 0 2px 6px #0008; }
