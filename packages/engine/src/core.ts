@@ -1,4 +1,4 @@
-import { CARDS, EVENT_IDS, PACKS, TIMING } from './constants';
+import { CARDS, EVENT_IDS, EVENT_LASTING, EVENT_MINE, PACKS, TIMING } from './constants';
 import { armsFor, isCardTile, isSafeTile, progressForTile, seatWedges, trackTile } from './board';
 import { pickWeighted, rint, shuffle } from './rng';
 import type {
@@ -88,7 +88,7 @@ function animLead(c: Ctx): number {
   for (const e of c.ev) {
     if (e.type === 'roll') ms += TIMING.rollLead;
     else if (e.type === 'move') ms += Math.min(Math.abs(e.to - e.from), 12) * 140;
-    else if (e.type === 'capture' || e.type === 'mine_explode') ms += 520;
+    else if (e.type === 'capture' || e.type === 'mine_explode' || e.type === 'bullied') ms += 520;
     else if (e.type === 'card_play') ms += 450;
     else if (e.type === 'displace') ms += 500;
   }
@@ -244,9 +244,35 @@ function landPawn(c: Ctx, pawn: Pawn, to: number, kind: 'normal' | 'hijack' | 't
 }
 
 /** the mover chose (or the timer chose) which enemy pawn goes home */
+/** Bully: the other players' pawns on the track in the bully's own arm (the 13 tiles next to their base). Shields protect; safe tiles do not. */
+function bullyTargets(S: GameState, bullyId: string): Pawn[] {
+  const arm = Math.floor(P(S, bullyId).start / 13);
+  return livePawns(S).filter((p) => {
+    if (p.ownerId === bullyId || P(S, p.ownerId).left || p.shield > 0 || !onTrack(S, p)) return false;
+    return Math.floor(trackTile(P(S, p.ownerId).start, p.progress, S.T) / 13) === arm;
+  });
+}
+
+/** the bully's pick (or a timeout): the pawn goes home, then the round's first turn starts */
+function resolveBully(c: Ctx, victimId: string | null) {
+  const S = c.S;
+  const cap = S.capture!;
+  S.capture = null;
+  S.phase = 'TURN_ROLL';
+  clearTimer(c);
+  const victim = victimId ? S.pawns.find((p) => p.id === victimId) : null;
+  if (victim && !victim.gone) {
+    const tile = trackTile(P(S, victim.ownerId).start, victim.progress, S.T);
+    victim.progress = 0;
+    c.emit('bullied', { pawnId: victim.id, ownerId: victim.ownerId, bullyId: cap.by, tile });
+  }
+  beginTurn(c);
+}
+
 function resolveCapture(c: Ctx, victimId: string | null) {
   const S = c.S;
   const cap = S.capture!;
+  if (cap.bully) { resolveBully(c, victimId); return; }
   S.capture = null;
   S.phase = 'TURN_ACT';
   clearTimer(c);
@@ -303,6 +329,8 @@ export function cardInfo(S: GameState, pid: string, card: CardId): CardInfo {
   const mine = livePawns(S).filter((p) => p.ownerId === pid);
   const amount = S.roll ?? 0;
   const fail: CardInfo = { ok: false, reason: 'target' };
+  // Fog: other players' pawns can't be seen, so a card that picks one of them can't be played
+  if (S.activeEvent?.id === 'fog' && (card === 'hijack' || card === 'recoil' || card === 'swap')) return { ok: false, reason: 'fog' };
   const pawnSpec = (classes: string[][]): CardInfo => (classes.length ? { ok: true, spec: { kind: 'pawn', classes } } : fail);
   switch (card) {
     case 'hijack': {
@@ -311,7 +339,7 @@ export function cardInfo(S: GameState, pid: string, card: CardId): CardInfo {
     }
     case 'recoil': {
       const cands = livePawns(S).filter((p) =>
-        p.ownerId !== pid && !P(S, p.ownerId).left && onTrack(S, p) && p.progress >= 2 && p.shield === 0 &&
+        p.ownerId !== pid && !P(S, p.ownerId).left && !p.gone && p.progress >= 2 && p.progress < finishProgress(S) && p.shield === 0 && // track or home lane, not yet home
         p.ownerId !== S.lastRecoilVictimId);
       return pawnSpec(toClasses(cands, false));
     }
@@ -483,7 +511,7 @@ export function legalFor(S: GameState, pid: string): Legal {
     if (info.ok) cardsPlayable++;
   }
   const canDodge = S.phase === 'REACTION' && !!S.reaction && S.reaction.affected.includes(pid) && me.hand.includes('dodge');
-  const captureOptions = isActive && S.phase === 'CAPTURE' && S.capture ? S.capture.options : [];
+  const captureOptions = S.phase === 'CAPTURE' && S.capture && (S.capture.by ?? activeP(S).id) === pid && !me.left ? S.capture.options : [];
   return { canRoll, wild, moves, cards, canDodge, captureOptions, cardsPlayable };
 }
 
@@ -654,9 +682,10 @@ function applyEvent(c: Ctx) {
   S.vote = null;
   S.phase = 'TURN_ROLL';
   if (S.activeEvent) c.emit('event_end', { eventId: S.activeEvent.id }); // one that a Switch left unfinished makes way for the new one
-  S.activeEvent = { id, served: [] };
+  const lasting = EVENT_LASTING.includes(id);
+  S.activeEvent = lasting ? { id, served: [] } : null; // one-shot events leave nothing running: no chip, no end
   S.lastEventId = id;
-  c.emit('event_start', { eventId: id });
+  c.emit('event_start', { eventId: id, lasting });
   if (id === 'cardrain') {
     for (const p of activePlayers(S)) if (p.hand.length < S.pack.handLimit) {
       p.hand.push(drawCard(c.rng, S));
@@ -676,6 +705,45 @@ function applyEvent(c: Ctx) {
       hit++;
     });
     if (!hit) c.emit('tax_none', { leaderIds: act.filter((_, i) => scores[i] === max).map((p) => p.id) });
+  } else if (id === 'shuffle') {
+    // every player passes one random card to the next player in a random ring; an empty hand passes nothing but still receives one
+    const ring = shuffle(c.rng, activePlayers(S));
+    const give = ring.map((p) => (p.hand.length ? rint(c.rng, p.hand.length) : -1));
+    if (ring.length < 2 || give.every((g) => g < 0)) c.emit('shuffle_none', {});
+    else {
+      const cards = ring.map((p, i) => (give[i] >= 0 ? p.hand[give[i]] : null));
+      ring.forEach((p, i) => { if (give[i] >= 0) p.hand.splice(give[i], 1); });
+      const moves: { fromId: string; toId: string }[] = [];
+      ring.forEach((p, i) => {
+        const card = cards[i];
+        if (!card) return;
+        const to = ring[(i + 1) % ring.length];
+        to.hand.push(card);
+        moves.push({ fromId: p.id, toId: to.id });
+      });
+      c.emit('shuffle', { moves });
+    }
+  } else if (id === 'bully') {
+    // a random player (connected ones first) who has someone to hit on their own side of the board sends one pawn home
+    const all = activePlayers(S);
+    const order = [...shuffle(c.rng, all.filter((p) => p.connected && !p.afk)), ...shuffle(c.rng, all.filter((p) => !p.connected || p.afk))];
+    const pick = order.map((p) => ({ p, targets: bullyTargets(S, p.id) })).find((x) => x.targets.length);
+    if (!pick) c.emit('bully_none', {});
+    else {
+      S.capture = { pawnId: '', tile: -1, options: pick.targets.map((t) => t.id), by: pick.p.id, bully: true };
+      S.phase = 'CAPTURE';
+      setTimer(c, 'capture', TIMING.captureMs, 0);
+      c.emit('bully', { bullyId: pick.p.id });
+      return; // the round's first turn starts once the pick is made
+    }
+  } else if (id === 'minefield') {
+    // hidden mines that belong to nobody (not even in the public state or the event): the first pawn that lands on one goes home (a shield or a Dodge in hand still saves it)
+    const taken = new Set(S.mines.map((m) => m.tile));
+    const free: number[] = [];
+    for (let t = 0; t < S.T; t++) if (!isSafeTile(t) && !taken.has(t) && pawnsAtTile(S, t).length === 0) free.push(t);
+    const tiles = shuffle(c.rng, free).slice(0, Math.max(3, activePlayers(S).length));
+    for (const tile of tiles) S.mines.push({ tile, ownerId: EVENT_MINE, roundsLeft: 3 });
+    c.emit('minefield', { count: tiles.length });
   }
   beginTurn(c);
 }
@@ -896,7 +964,7 @@ export function reduce(prev: GameState, action: Action, rng: Rng): ReduceResult 
       return done();
     }
     case 'CAPTURE_PICK': {
-      if (S.phase !== 'CAPTURE' || !S.capture || !isActive) return reject('phase');
+      if (S.phase !== 'CAPTURE' || !S.capture || (S.capture.by ?? activeP(S).id) !== me.id) return reject('phase');
       if (!S.capture.options.includes(act.pawnId)) return reject('illegal');
       resolveCapture(c, act.pawnId);
       return done();
@@ -970,6 +1038,16 @@ export function reduce(prev: GameState, action: Action, rng: Rng): ReduceResult 
       checkVoteDone(c);
       return done();
     }
+    case 'DISCARD_CARD': {
+      // throw a card away on your own turn (free: it does not use up the turn's one card)
+      if (!isActive || (S.phase !== 'TURN_ROLL' && S.phase !== 'TURN_ACT')) return reject('phase');
+      const i = me.hand.indexOf(act.card);
+      if (i < 0) return reject('nocard');
+      me.hand.splice(i, 1);
+      S.cyc.cardMode = false;
+      c.emit('card_discard', { playerId: me.id });
+      return done();
+    }
     case 'DISCARD': {
       if (S.phase !== 'DISCARD' || !S.discard || S.discard.playerId !== me.id || !me.hand[act.index]) return reject('phase');
       me.hand.splice(act.index, 1);
@@ -1029,6 +1107,14 @@ function leave(c: Ctx, p: Player) {
     return;
   }
   if (S.reaction) S.reaction.affected = S.reaction.affected.filter((id) => id !== p.id);
+  if (S.capture?.bully) {
+    // Bully pick: the bully leaving, or nothing left to hit, ends it; the turn order must stay on a player who is still in
+    const cap = S.capture;
+    cap.options = cap.options.filter((id) => !S.pawns.find((q) => q.id === id)!.gone);
+    if (S.players[S.activeSeat].left) S.activeSeat = nextSeat(S)!.seat;
+    if (cap.by === p.id || !cap.options.length) resolveCapture(c, cap.options.length ? cap.options[rint(c.rng, cap.options.length)] : null);
+    return;
+  }
   if (S.capture && activeP(S).id !== p.id) {
     S.capture.options = S.capture.options.filter((id) => !S.pawns.find((q) => q.id === id)!.gone);
     if (S.capture.options.length <= 1) { resolveCapture(c, S.capture.options[0] ?? null); return; }

@@ -1,7 +1,7 @@
-import { legalFor, P } from './core';
+import { activeP, legalFor, P } from './core';
 import type { GameState, PrivateState, PublicState } from './types';
 
-/** Public state: contains no hands, no mines, no draft options (A-4). */
+/** Public state: contains no hands, no mines (not a player's own, not the Minefield's: nobody sees where they are), no draft options (A-4). */
 export function publicView(S: GameState): PublicState {
   return {
     phase: S.phase,
@@ -30,7 +30,7 @@ export function publicView(S: GameState): PublicState {
     draft: S.draft ? { kind: S.draft.kind, waiting: Object.entries(S.draft.entries).filter(([, e]) => !e.done).map(([id]) => id) } : null,
     vote: S.vote ? { options: S.vote.options, voted: Object.keys(S.vote.votes), result: S.vote.result, auto: !!S.vote.auto } : null,
     discardId: S.discard?.playerId ?? null,
-    capture: S.capture ? { moverId: S.capture.pawnId, tile: S.capture.tile, options: S.capture.options } : null,
+    capture: S.capture ? { moverId: S.capture.pawnId, tile: S.capture.tile, options: S.capture.options, by: S.capture.by ?? activeP(S).id, bully: !!S.capture.bully } : null,
     winner: S.winner,
     ranking: S.ranking,
   };

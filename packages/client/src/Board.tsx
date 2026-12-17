@@ -91,17 +91,32 @@ function BaseTag({ t, q, max, ctl, h: hd }: { t: Geo['tags'][number]; q: PublicS
   );
 }
 
-/** The centre circle's pointer: turns to face whoever's turn it is (always the short way round). */
-function TurnArrow({ ang, color }: { ang: number; color: string }) {
-  const cur = useRef(ang);
-  cur.current += ((((ang - cur.current + 180) % 360) + 360) % 360) - 180;
+/** Turn order: one small arrow on the border of the centre circle, clockwise (seat order) or the other way (after a Switch).
+ *  On a change it switches to the new direction at once, then makes one turn in that direction. */
+const DIR_R = 0.78, DIR_CW = -45, DIR_CCW = -135;
+const DIR_SHAPE = (() => {
+  const f = (n: number) => n.toFixed(3);
+  const at = (deg: number) => [DIR_R * Math.cos((deg * Math.PI) / 180), DIR_R * Math.sin((deg * Math.PI) / 180)];
+  const [x0, y0] = at(DIR_CCW), [x1, y1] = at(DIR_CW);
+  const a = (DIR_CW * Math.PI) / 180, px = DIR_R * Math.cos(a), py = DIR_R * Math.sin(a);
+  const tx = -Math.sin(a), ty = Math.cos(a), nx = Math.cos(a), ny = Math.sin(a); // clockwise on screen = increasing angle (y points down)
+  return {
+    arc: `M${f(x0)},${f(y0)}A${DIR_R},${DIR_R} 0 0 1 ${f(x1)},${f(y1)}`,
+    head: `M${f(px + tx * 0.22)},${f(py + ty * 0.22)}L${f(px + nx * 0.13)},${f(py + ny * 0.13)}L${f(px - nx * 0.13)},${f(py - ny * 0.13)}Z`,
+  };
+})();
+function TurnDir({ dir }: { dir: 1 | -1 }) {
+  const prev = useRef(dir);
+  const [turn, setTurn] = useState(0);
+  useEffect(() => { if (prev.current !== dir) { prev.current = dir; setTurn((t) => t + 1); } }, [dir]);
   return (
-    <g pointerEvents="none">
-      <g style={{ transform: `rotate(${cur.current}deg)`, transition: 'transform .5s cubic-bezier(.3,1.3,.5,1)' }}>
-        <path d="M0.6,-0.5 L1.5,0 L0.6,0.5 Z" fill={color} stroke="#0b0d28" strokeWidth={0.14} strokeLinejoin="round" />
-        <circle r={0.78} fill="#fff8e8" stroke="#0b0d28" strokeWidth={0.14} />
+    <g pointerEvents="none" style={{ transform: dir === 1 ? 'scaleX(1)' : 'scaleX(-1)' }}>
+      <g key={turn} className={turn ? 'dir-turn' : undefined}>
+        <path d={DIR_SHAPE.arc} fill="none" stroke="#0b0d28" strokeWidth={0.2} strokeLinecap="round" />
+        <path d={DIR_SHAPE.head} fill="#0b0d28" stroke="#0b0d28" strokeWidth={0.08} strokeLinejoin="round" />
+        <path d={DIR_SHAPE.arc} fill="none" stroke="#ffd23f" strokeWidth={0.09} strokeLinecap="round" />
+        <path d={DIR_SHAPE.head} fill="#ffd23f" />
       </g>
-      <path d={STAR} fill="var(--star)" stroke="#b8791a" strokeWidth={0.05} transform="scale(1.7)" />
     </g>
   );
 }
@@ -159,12 +174,12 @@ const Tiles = memo(function Tiles({ geo, seats }: { geo: Geo; seats: SeatInfo[] 
       })}
       {geo.tiles.map((t, i) => {
         return (
-          <g key={i} transform={`translate(${t.x.toFixed(3)} ${t.y.toFixed(3)})`}>
+          <g key={i} transform={`translate(${t.x.toFixed(3)} ${t.y.toFixed(3)}) rotate(${t.rot.toFixed(2)})`}>
             <rect x={-0.47} y={-0.47} width={0.94} height={0.94} rx={0.17} fill={isCardTile(i) && !t.safe && !t.start ? '#cfcce0' : '#f6efdf'} />
             <rect x={-0.38} y={-0.4} width={0.76} height={0.22} rx={0.1} fill="#fff" opacity={0.7} />
-            {(t.safe || t.start) && <path d={STAR} fill="none" stroke="#5b3aa8" strokeWidth={0.055} strokeLinejoin="round" transform="scale(1.15)" />}
+            {(t.safe || t.start) && <path d={STAR} fill="none" stroke="#5b3aa8" strokeWidth={0.055} strokeLinejoin="round" transform={`rotate(${(-t.rot).toFixed(2)}) scale(1.15)`} />}
             {isCardTile(i) && !t.safe && !t.start && (
-              <g transform="rotate(-12)">
+              <g transform={`rotate(${(-t.rot - 12).toFixed(2)})`}>
                 <rect x={-0.15} y={-0.23} width={0.3} height={0.46} rx={0.06} fill="#fff" stroke="#5b3aa8" strokeWidth={0.05} />
                 <path d="M-0.04,0.06L0,-0.1L0.04,0.06Z M-0.07,0.1h0.14" fill="#5b3aa8" stroke="#5b3aa8" strokeWidth={0.04} strokeLinejoin="round" />
               </g>
@@ -175,7 +190,7 @@ const Tiles = memo(function Tiles({ geo, seats }: { geo: Geo; seats: SeatInfo[] 
       {wedges.map((w) => {
         const sh = byWedge.get(w);
         return geo.lanes[w].map((p, k) => (
-          <g key={`l${w}.${k}`}>
+          <g key={`l${w}.${k}`} transform={`rotate(${geo.lanesRot[w]} ${p.x} ${p.y})`}>
             <rect x={p.x - 0.47} y={p.y - 0.47} width={0.94} height={0.94} rx={0.17} fill={sh === undefined ? '#3a4072' : DARK[sh]} opacity={sh === undefined ? 0.4 : 1} />
             <rect x={p.x - 0.47} y={p.y - 0.47} width={0.94} height={0.94} rx={0.17} fill={sh === undefined ? '#4a507f' : COLORS[sh]} fillOpacity={sh === undefined ? 0.3 : 0.32 + k * 0.06} />
           </g>
@@ -308,8 +323,12 @@ export function Board(p: BoardProps) {
   // ── layout of all pawns ──
   const items: Item[] = [];
   const groups = new Map<string, Item[]>();
+  // Fog: other players' pawns out on the board can't be seen (a capture pick still shows the pawns you can send home)
+  const fog = pub.activeEvent?.id === 'fog';
+  const pickable = new Set(pub.capture?.options ?? []);
   for (const pw of pub.pawns) {
     if (pw.gone) continue;
+    if (fog && pw.ownerId !== viewerId && pw.progress >= 1 && pw.progress < geo.T + 5 && !pickable.has(pw.id)) continue;
     const owner = byId.get(pw.ownerId)!;
     const sp = shown.pawns[pw.id] ?? { progress: pw.progress, ms: 0, hop: 0, shield: pw.shield, fly: false };
     const k = Number(pw.id.split(':')[1] ?? 0);
@@ -409,7 +428,7 @@ export function Board(p: BoardProps) {
      <div ref={wrapRef} className="board-fit" style={{ ['--ratio' as any]: vb.w / vb.h }}>
       <svg viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label="board">
         <Tiles geo={geo} seats={seats} />
-        {activeOwner && pub.phase !== 'GAME_OVER' && <TurnArrow ang={(Math.atan2(geo.bases[activeOwner.wedge].cy, geo.bases[activeOwner.wedge].cx) * 180) / Math.PI} color={COLORS[activeOwner.colorShape]} />}
+        {pub.phase !== 'GAME_OVER' && <TurnDir dir={pub.dir} />}
         {pub.players.map((q) => <Frost key={`fr${q.id}`} b={geo.bases[q.wedge]} on={!!shown.frozen[q.id]} />)}
         {pub.players.map((q) => <BaseTag key={`bt${q.id}`} t={geo.tags[q.wedge]} q={q} max={pub.handLimit} ctl={p.plates} h={hd} />)}
         {p.plates && pub.players.map((q) => <path key={`bh${q.id}`} d={roundPoly(geo.bases[q.wedge].poly, 0.9)} fill="transparent" pointerEvents="all" onPointerDown={() => hd.down(q.id)} onPointerUp={(e) => { const h = holdRef.current; if (h && h.fired) e.stopPropagation(); stopHold(); }} onPointerLeave={hd.cancel} onPointerCancel={hd.cancel} />)}

@@ -4,7 +4,7 @@ import { Board } from './Board';
 import { DieView } from './Die';
 import { FxLayer } from './FxLayer';
 import { Icon } from './icons';
-import { Avatar, CardArt, Pips, TimerPie, TimerBar } from './ui';
+import { Avatar, CardArt, Pips, TimerPie, TimerBar, TimerRing } from './ui';
 import { DraftOverlay, EmojiRing, GameOver, PickRow, Presence, VoteOverlay } from './Overlays';
 import { ChatDrawer, RulebookDrawer, SettingsDrawer } from './Drawers';
 import { director, send, sendIntent, useApp } from './store';
@@ -15,7 +15,7 @@ import { Token } from './shapes';
 interface Mode { card: CardId; spec: TargetSpec; picks: string[]; tile: number | null; player: string | null }
 type Drawer = 'chat' | 'rules' | 'settings' | null;
 
-const REASON_ICON: Record<string, string> = { wait: 'hourglass', wild: 'die', used: 'lock', roll: 'die', target: 'nomove', reaction: 'dodge' };
+const REASON_ICON: Record<string, string> = { wait: 'hourglass', wild: 'die', used: 'lock', roll: 'die', target: 'nomove', reaction: 'dodge', fog: 'eye' };
 
 function useLongPress(onLong: () => void, onTap: () => void) {
   const t = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -29,9 +29,11 @@ function useLongPress(onLong: () => void, onTap: () => void) {
   };
 }
 
-function HandCard({ card, state, selected, discarding, onTap, onLong, timer, reason }: {
+function HandCard({ card, state, selected, discarding, onTap, onLong, timer, reason, trash }: {
   card: CardId; state: 'ok' | 'no' | 'react'; selected?: boolean; discarding?: boolean; onTap: () => void; onLong: () => void;
   timer?: { id: number; ms: number; delay: number } | null; reason?: string | null;
+  /** throw-away badge on the card: first tap arms it, the second tap discards */
+  trash?: { armed: boolean; onTap: () => void } | null;
 }) {
   const lp = useLongPress(onLong, onTap);
   return (
@@ -39,19 +41,32 @@ function HandCard({ card, state, selected, discarding, onTap, onLong, timer, rea
       <CardArt card={card} size={48} />
       {timer && <span className="card-timer"><TimerPie size={26} color="#2fd07b" ms={timer.ms} delay={timer.delay} id={timer.id} /></span>}
       {reason && <span className="reason"><Icon name={REASON_ICON[reason] ?? 'nomove'} size={18} color="#fff" /></span>}
+      {trash && (
+        <span role="button" aria-label={trash.armed ? 'tap again to discard' : 'discard'} className={`trash-badge ${trash.armed ? 'armed' : ''}`}
+          onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); trash.onTap(); }}>
+          <Icon name={trash.armed ? 'check' : 'trash'} size={trash.armed ? 16 : 15} color="#fff" />
+        </span>
+      )}
     </button>
   );
 }
 
-/** Notice text: keeps its normal size when it fits, shrinks only as much as a long message needs (never cut off). */
+/** Notice text: keeps its normal size when it fits, shrinks only as much as a long message needs, and wraps to two lines before it gets tiny (never cut off). */
 function ToastText({ text }: { text: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   const fit = useCallback(() => {
     const el = ref.current;
     if (!el) return;
+    el.classList.remove('two');
     el.style.fontSize = '';
     let fs = parseFloat(getComputedStyle(el).fontSize);
-    while (el.scrollWidth > el.clientWidth + 0.5 && fs > 9) { fs -= 0.5; el.style.fontSize = `${fs}px`; }
+    while (el.scrollWidth > el.clientWidth + 0.5 && fs > 11) { fs -= 0.5; el.style.fontSize = `${fs}px`; }
+    if (el.scrollWidth > el.clientWidth + 0.5) {
+      // too long even at a small size: go onto two lines (still shrinking only as much as needed) rather than get tiny
+      el.classList.add('two');
+      fs = 13; el.style.fontSize = `${fs}px`;
+      while (el.scrollHeight > el.clientHeight + 1 && fs > 9) { fs -= 0.5; el.style.fontSize = `${fs}px`; }
+    }
   }, []);
   useLayoutEffect(fit, [text, fit]);
   useEffect(() => { window.addEventListener('resize', fit); return () => window.removeEventListener('resize', fit); }, [fit]);
@@ -64,6 +79,7 @@ export function Game() {
   const shown = useSyncExternalStore(director.subscribe, director.getSnapshot);
   const rootRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<Mode | null>(null);
+  const [trash, setTrash] = useState<{ card: CardId; armed: boolean } | null>(null); // the card whose throw-away badge is showing
   const [drawer, setDrawer] = useState<Drawer>(null);
   const [rulesFocus, setRulesFocus] = useState<string | null>(null);
   const [picker, setPicker] = useState<number[] | null>(null);
@@ -129,6 +145,9 @@ export function Game() {
     const info = legal?.cards[mode.card];
     if (!iAmActive || !turnPhase || !info?.ok) setMode(null);
   }, [mode, legal, iAmActive, turnPhase]);
+  // the throw-away badge only lives on your own turn, and an armed one relaxes after a moment
+  useEffect(() => { if (trash && (!iAmActive || !turnPhase)) setTrash(null); }, [trash, iAmActive, turnPhase]);
+  useEffect(() => { if (!trash?.armed) return; const t = setTimeout(() => setTrash((s) => (s ? { ...s, armed: false } : s)), 3000); return () => clearTimeout(t); }, [trash?.armed]);
 
   // phase overlays win: close user-opened overlays
   // the vote result (and the tie spinner) stays on screen for a full 2.3s even if the next phase's update lands right behind it
@@ -172,7 +191,7 @@ export function Game() {
     }
     // the only move plays itself: nothing to choose, so show no choices while it waits
     if (iAmActive && pub.phase === 'TURN_ACT') return pub.timer?.kind === 'automove' ? [] : legal.moves.map((m) => m.pawnIds);
-    if (iAmActive && pub.phase === 'CAPTURE') return legal.captureOptions.map((id) => [id]);
+    if (pub.phase === 'CAPTURE') return legal.captureOptions.map((id) => [id]); // only the player who picks has any (the mover, or the Bully)
     return [];
   }, [pub, legal, mode, ready, iAmActive]);
   const tiles = mode?.spec.kind === 'tile' && ready ? mode.spec.tiles : undefined;
@@ -189,6 +208,7 @@ export function Game() {
   const cancelMode = () => {
     if (pub?.phase === 'TURN_ACT') sendIntent({ type: 'CARD_MODE', active: false });
     setMode(null);
+    setTrash(null);
   };
   const modeReady = !!mode && (
     mode.spec.kind === 'auto' || (mode.spec.kind === 'pawn' && mode.picks.length === 1) || (mode.spec.kind === 'swap' && mode.picks.length === 2) ||
@@ -225,8 +245,10 @@ export function Game() {
     if (pub.phase === 'REACTION' && card === 'dodge' && legal.canDodge) { sendIntent({ type: 'DODGE' }); sfx.pop(); return; }
     if (pub.phase === 'DISCARD' && pub.discardId === playerId) return;
     if (mode?.card === card) { cancelMode(); return; }
+    const myTurn = pub.activeId === playerId && (pub.phase === 'TURN_ROLL' || pub.phase === 'TURN_ACT');
     const info = legal.cards[card];
     if (!info?.ok || !info.spec) {
+      if (myTurn) setTrash({ card, armed: false }); // a card that can't be played right now can still be thrown away
       setShake({ card, reason: info?.reason ?? 'wait', n: Date.now() });
       sfx.error();
       setTimeout(() => setShake((s) => (s && Date.now() - s.n >= 850 ? null : s)), 900);
@@ -234,6 +256,15 @@ export function Game() {
     }
     if (mode) sendIntent({ type: 'CARD_MODE', active: false });
     startMode(card, info.spec);
+    setTrash({ card, armed: false });
+  };
+  const onTrashTap = (card: CardId) => {
+    if (!trash || trash.card !== card) return;
+    if (!trash.armed) { setTrash({ card, armed: true }); sfx.tick(); haptic(8); return; }
+    if (mode) cancelMode();
+    sendIntent({ type: 'DISCARD_CARD', card });
+    setTrash(null);
+    sfx.pop();
   };
 
   if (!pub) return null;
@@ -291,7 +322,10 @@ export function Game() {
     if (legal?.canRoll && !mode) { sendIntent({ type: 'ROLL' }); haptic(10); }
     bump((n) => n + 1);
   };
-  const dieCls = !iAmActive ? 'faded' : canRoll ? 'pulse' : '';
+  // a capture pick is on: the die shows it (target + draining ring for the player picking, hourglass for everyone else)
+  const capWait = pub.phase === 'CAPTURE' && !!pub.capture && ready;
+  const capMine = capWait && pub.capture?.by === playerId;
+  const dieCls = capWait ? 'waiting' : !iAmActive ? 'faded' : canRoll ? 'pulse' : '';
   const emojiTarget = emoji ?players.find((p) => p.id === emoji) : null;
 
   return (
@@ -304,10 +338,17 @@ export function Game() {
         <div className="top-mid">
           {pub.activeEvent && <EventChip id={pub.activeEvent.id} onLong={() => { setRulesFocus(pub.activeEvent!.id); setDrawer('rules'); }} />}
           {app.status === 'offline' && <span className="chip-off"><Icon name="wifioff" size={18} color="var(--accent)" /></span>}
-          {pub.phase === 'CAPTURE' && pub.capture && ready && pub.activeId === playerId && (
-            <div className="toast wait-toast"><Icon name="capture" size={22} color="#ff4d5e" /><ToastText text="Tap a pawn to send home" />{tv?.kind === 'capture' && <TimerBar ms={tv.ms} delay={tv.delay} id={tv.id} />}</div>
-          )}
-          {shown.toast && <div className="toast" key={shown.toast.id} style={{ ['--tc' as any]: shown.toast.color, animationDuration: `${shown.toast.ms}ms` }}><Icon name={shown.toast.icon} size={26} color={shown.toast.color} />{shown.toast.text && <ToastText text={shown.toast.text} />}</div>}
+          {pub.phase === 'DRAFT' && !me?.draft && !!pub.draft?.waiting.length && (() => {
+            // you have picked: the game waits for the others (shown here instead of a sheet)
+            const names = pub.draft!.waiting.map((id) => players.find((q) => q.id === id)?.name ?? 'Someone');
+            return (
+              <div className="toast wait-toast"><Icon name="card" size={22} color="var(--accent)" />
+                <ToastText text={names.length === 1 ? `Waiting for ${names[0]} to pick a card` : `Waiting for ${names.length} players to pick a card`} />
+                {tv?.kind === 'draft' && <TimerBar ms={tv.ms} delay={tv.delay} id={tv.id} />}
+              </div>
+            );
+          })()}
+          {shown.toast && <div className="toast" key={shown.toast.id} style={{ ['--tc' as any]: shown.toast.color, ['--tms' as any]: `${shown.toast.ms}ms` }}><Icon name={shown.toast.icon} size={26} color={shown.toast.color} />{shown.toast.text && <ToastText text={shown.toast.text} />}</div>}
         </div>
         <button className="btn icon round" onClick={() => setDrawer('settings')} aria-label="settings" disabled={!!phaseOverlay}><Icon name="gear" size={24} /></button>
       </div>
@@ -323,7 +364,7 @@ export function Game() {
             selectable: avatarSelectable,
             dim: (id) => !!mode && mode.spec.kind === 'player' && !avatarSelectable(id),
             threat: (id) => !!pub.capture && pub.capture.options.some((o) => pub.pawns.find((w) => w.id === o)?.ownerId === id),
-            wait: (id) => (tv && ((tv.kind === 'draft' && pub.draft?.waiting?.includes(id)) || (tv.kind === 'capture' && id === pub.activeId && id !== playerId)) ? { id: tv.id, ms: tv.ms, delay: tv.delay } : null),
+            wait: (id) => (tv && ((tv.kind === 'draft' && pub.draft?.waiting?.includes(id)) || (tv.kind === 'capture' && id === pub.capture?.by && id !== playerId)) ? { id: tv.id, ms: tv.ms, delay: tv.delay } : null),
           }}
           selected={mode?.picks} selectedTile={mode?.tile}
           mineTile={me?.mine?.tile ?? null}
@@ -359,6 +400,12 @@ export function Game() {
           <button className={`die-btn ${dieCls}`} onClick={dieTap} disabled={!canRoll && !director.busy} aria-label="die" data-anchor="die">
             <DieView dice={restDice} hideSum={pub.phase === 'TURN_ROLL'} seq={shown.rollSeq} instant={shown.rollInstant} settled={shown.settled} size={42} />
           </button>
+          {capWait && (
+            <span className={`die-wait ${capMine ? 'me' : ''}`} role="img" aria-label={capMine ? 'Tap a pawn to send home' : 'Waiting for the capture pick'}>
+              {capMine && tv?.kind === 'capture' && <TimerRing ms={tv.ms} delay={tv.delay} id={tv.id} color="#ff4d5e" />}
+              <Icon name={capMine ? 'capture' : 'hourglass'} size={capMine ? 34 : 30} color={capMine ? '#ff4d5e' : '#fff'} />
+            </span>
+          )}
           {hint && canRoll && <span className="finger-hint"><Icon name="finger" size={34} color="#fff" /></span>}
         </div>
         <div className="side right">
@@ -405,6 +452,7 @@ export function Game() {
                 <HandCard key={c + i} card={c} state={st} selected={mode?.card === c} discarding={discarding}
                   timer={st === 'react' ? (tv?.kind === 'reaction' ? tv : null) : null}
                   reason={shake?.card === c ? shake.reason : null}
+                  trash={trash && iAmActive && trash.card === c && hand.indexOf(c) === i ? { armed: trash.armed, onTap: () => onTrashTap(c) } : null}
                   onTap={() => { if (discarding) { sendIntent({ type: 'DISCARD', index: i }); sfx.pop(); } else onCardTap(c); }}
                   onLong={() => { setRulesFocus(c); setDrawer('rules'); }} />
               );

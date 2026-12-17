@@ -23,4 +23,8 @@ export const EVENT_TEXT: Record<EventId, string> = {
   peace: 'No captures this round.',
   cardrain: 'Everyone draws a free card.',
   leadertax: 'The player in the lead has their furthest pawn sent back 10 tiles.',
+  shuffle: 'Everyone passes a random card to another player.',
+  bully: 'A random player sends home any pawn near their base.',
+  fog: "You can only see your own pawns for a round. Cards that pick another player's pawn can't be played.",
+  minefield: 'Hidden mines are laid on the track. Land on one and your pawn goes home.',
 };

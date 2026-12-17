@@ -139,23 +139,56 @@ export class Director {
     this.shown = { ...this.shown, fx: [...this.shown.fx, fx] };
     setTimeout(() => { this.shown = { ...this.shown, fx: this.shown.fx.filter((x) => x.id !== fx.id) }; this.emit(); }, f.dur + 80);
   }
+  /** how long a notice stays: short ones go quickly, longer ones get a little more reading time */
+  private toastDur(text?: string) { return text ? Math.min(5000, 2000 + text.length * 45) : 1800; }
+  /** two notices that arrive together become one sentence: "Dmit used Turbo" + "Dmit stepped on a mine" → "Dmit used Turbo and stepped on a mine" */
+  private mergeText(a: string, b: string): string {
+    if (a === b) return a;
+    const wa = a.split(' '), wb = b.split(' ');
+    // same player doing two things: say the name once
+    if (wa.length > 1 && wb.length > 1 && wa[0] === wb[0]) return `${a} and ${wb.slice(1).join(' ')}`;
+    // different players, same thing ("Beep went offline" + "Zapper went offline" → "Beep and Zapper went offline")
+    let k = 0;
+    while (k < wa.length - 1 && k < wb.length - 1 && wa[wa.length - 1 - k] === wb[wb.length - 1 - k]) k++;
+    if (k >= 2 || (k === 1 && wa[wa.length - 1] === 'left')) {
+      const pa = wa.slice(0, wa.length - k).join(' '), pb = wb.slice(0, wb.length - k).join(' '), tail = wa.slice(wa.length - k).join(' ');
+      const i = pa.lastIndexOf(' and ');
+      return `${i >= 0 ? pa.slice(0, i) + ', ' + pa.slice(i + 5) : pa} and ${pb} ${tail}`;
+    }
+    return `${a} · ${b}`;
+  }
   private toast(icon: string, color = '#ffd23f', text?: string) {
     if (this.fast) return;
-    const ms = text ? Math.min(6500, 3600 + text.length * 60) : 2400; // longer notices stay longer
+    const now = performance.now();
+    // a notice that follows another within a moment is joined to it instead of waiting its turn
+    const last = this.toastQ[this.toastQ.length - 1];
+    if (last && last.text && text) { last.text = this.mergeText(last.text, text); last.ms = this.toastDur(last.text); return; }
+    const cur = this.shown.toast;
+    if (!last && cur?.text && text && now - this.toastAt <= 1500) {
+      const merged = this.mergeText(cur.text, text);
+      if (merged === cur.text) return;
+      const elapsed = now - this.toastAt, left = this.toastDur(merged);
+      this.shown = { ...this.shown, toast: { ...cur, text: merged, ms: Math.round(elapsed + left) } };
+      if (this.toastTimer) clearTimeout(this.toastTimer);
+      this.toastTimer = setTimeout(() => this.nextToast(), left);
+      this.emit();
+      return;
+    }
     // notices queue up and show one after another, so a new one never wipes out one that is still being read
-    this.toastQ.push({ icon, color, text, ms });
+    this.toastQ.push({ icon, color, text, ms: this.toastDur(text) });
     if (this.toastQ.length > 4) this.toastQ.splice(0, this.toastQ.length - 4); // keep it current: drop the oldest waiting ones
     if (!this.shown.toast) this.nextToast();
   }
   private toastQ: { icon: string; color: string; text?: string; ms: number }[] = [];
+  private toastAt = 0;
   private nextToast() {
     const n = this.toastQ.shift();
     if (!n) { this.shown = { ...this.shown, toast: null }; this.emit(); return; }
-    const ms = this.toastQ.length ? Math.min(n.ms, 2600) : n.ms; // others are waiting: don't hold the line
-    this.shown = { ...this.shown, toast: { id: ++this.fxSeq, icon: n.icon, color: n.color, text: n.text, ms } };
+    this.toastAt = performance.now();
+    this.shown = { ...this.shown, toast: { id: ++this.fxSeq, icon: n.icon, color: n.color, text: n.text, ms: n.ms } };
     this.emit();
     if (this.toastTimer) clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => this.nextToast(), ms);
+    this.toastTimer = setTimeout(() => this.nextToast(), n.ms);
   }
   private pname(id?: string | null) { return this.pub?.players.find((p) => p.id === id)?.name ?? 'Someone'; }
   private powner(pawnId?: string) { return this.pub?.pawns.find((p) => p.id === pawnId)?.ownerId ?? null; }
@@ -333,6 +366,40 @@ export class Director {
         await this.sleep(rm ? 150 : 600);
         return;
       }
+      case 'bully': {
+        this.toast('bully', '#ff4d5e', `${this.pname(e.bullyId)} is the bully`);
+        this.snd(sfx.pop);
+        this.emit();
+        await this.sleep(rm ? 200 : 900);
+        return;
+      }
+      case 'bullied': {
+        this.toast('bully', '#ff4d5e', `${this.pname(e.ownerId)} got bullied`);
+        this.setPawn(e.pawnId, { progress: 0, ms: 520, fly: true });
+        this.addFx({ kind: 'burst', at: `tile:${e.tile}`, tone: 'capture', dur: 600 });
+        this.snd(sfx.capture);
+        this.emit();
+        await this.sleep(rm ? 120 : 540);
+        this.setPawn(e.pawnId, { fly: false });
+        return;
+      }
+      case 'bully_none': this.toast('bully', '#9aa1d6', 'Nobody to bully'); this.emit(); await this.sleep(rm ? 300 : 900); return;
+      case 'shuffle': {
+        for (const m of e.moves as { fromId: string; toId: string }[]) this.addFx({ kind: 'flight', from: `avatar:${m.fromId}`, to: `avatar:${m.toId}`, icon: 'card', dur: 600 });
+        this.snd(sfx.pop);
+        this.emit();
+        await this.sleep(rm ? 200 : 750);
+        return;
+      }
+      case 'minefield': {
+        // the mines are hidden, so there is nothing to show on the board: a short notice says they are out there
+        this.toast('minefield', '#a66bff', `${e.count} hidden mines laid`);
+        this.snd(sfx.minePlace);
+        this.emit();
+        await this.sleep(rm ? 200 : 700);
+        return;
+      }
+      case 'shuffle_none': this.toast('shuffle', '#a66bff', 'Nobody has cards to shuffle'); this.emit(); await this.sleep(rm ? 300 : 1000); return;
       case 'steal': {
         this.addFx({ kind: 'flight', from: `avatar:${e.fromId}`, to: `avatar:${e.toId}`, icon: 'card', dur: 450 });
         this.emit();
@@ -372,7 +439,11 @@ export class Director {
       case 'left': this.toast('nomove', '#9aa1d6', `${this.pname(e.playerId)} left`); this.emit(); return;
       case 'conn': if (!e.connected) { this.toast('nomove', '#9aa1d6', `${this.pname(e.playerId)} went offline`); this.emit(); } return;
       case 'event_end': this.toast(e.eventId, '#a66bff', `${EVENT_NAMES[e.eventId as keyof typeof EVENT_NAMES]} ended`); this.emit(); return;
-      case 'event_start': this.toast(e.eventId, '#a66bff', EVENT_NAMES[e.eventId as keyof typeof EVENT_NAMES]); this.snd(sfx.pop); this.emit(); await this.sleep(rm ? 300 : 1300); return;
+      case 'event_start': {
+        // a one-shot event (free cards, tax, card swap, mines) just does its thing: its own animation is the notice
+        if (!e.lasting) { await this.sleep(rm ? 100 : 250); return; }
+        this.toast(e.eventId, '#a66bff', EVENT_NAMES[e.eventId as keyof typeof EVENT_NAMES]); this.snd(sfx.pop); this.emit(); await this.sleep(rm ? 300 : 1300); return;
+      }
       case 'tax_none': this.toast('leadertax', '#a66bff', 'Leader has nothing to lose'); this.emit(); await this.sleep(rm ? 300 : 1200); return;
       case 'vote_result': this.snd(sfx.vote); return;
       case 'game_over': this.snd(sfx.win); return;

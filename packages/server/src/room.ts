@@ -13,7 +13,7 @@ function makeCode(): string {
   for (let tries = 0; tries < 200; tries++) {
     let c = '';
     for (let i = 0; i < 4; i++) c += ROOM_LETTERS[Math.floor(cryptoRng.next() * ROOM_LETTERS.length)];
-    if (c !== 'KCIR' && !codeToRoom.has(c)) return c; // KCIR is reserved: the client sends it to a rickroll
+    if (c !== 'KCIR' && c !== 'TRUH' && !codeToRoom.has(c)) return c; // KCIR and TRUH are reserved: the client sends them to a rickroll
   }
   throw new Error('no room codes left');
 }
@@ -21,7 +21,7 @@ function makeCode(): string {
 interface LobbyPlayer { id: string; name: string; colorShape: number; ready: boolean; connected: boolean; joined: number }
 interface ChatMsg { id: number; from: string; name: string; text: string; t: number }
 
-const INTENTS = new Set(['ROLL', 'PICK_WILD', 'MOVE', 'CAPTURE_PICK', 'PLAY_CARD', 'CARD_MODE', 'DODGE', 'DRAFT_PICK', 'VOTE', 'DISCARD', 'BACK', 'LEAVE']);
+const INTENTS = new Set(['ROLL', 'PICK_WILD', 'MOVE', 'CAPTURE_PICK', 'PLAY_CARD', 'CARD_MODE', 'DODGE', 'DRAFT_PICK', 'VOTE', 'DISCARD', 'DISCARD_CARD', 'BACK', 'LEAVE']);
 
 export class LudoRoom extends Room {
   maxClients = 8;

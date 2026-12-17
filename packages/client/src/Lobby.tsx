@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { RulebookDrawer, SettingsDrawer } from './Drawers';
+import { Presence } from './Overlays';
 import { PACKS, type PackId } from '@ludo/engine';
 import { Icon } from './icons';
 import { COLORS, Token } from './shapes';
@@ -19,10 +21,13 @@ export function Home() {
   const [tab, setTab] = useState<'create' | 'join'>(() => (new URLSearchParams(location.search).get('room') ? 'join' : 'create'));
   const busy = app.status === 'connecting';
   const [last, setLast] = useState(() => lastSession());
+  const [drawer, setDrawer] = useState<'rules' | 'settings' | null>(null);
   const nm = name.trim().slice(0, 14);
   const remember = () => localStorage.setItem('unfairludo.name', nm);
   return (
     <div className="home">
+      <button className="btn icon round home-corner left" onClick={() => setDrawer('rules')} aria-label="rules"><Icon name="book" size={24} /></button>
+      <button className="btn icon round home-corner right" onClick={() => setDrawer('settings')} aria-label="settings"><Icon name="gear" size={24} /></button>
       <div className="logo">
         <div className="logo-pawns">{[0, 1, 2, 3].map((i) => <Token key={i} shape={i} size={44} />)}</div>
         <h1><span>UNFAIR</span><span className="l2">LUDO</span></h1>
@@ -58,6 +63,10 @@ export function Home() {
         </>
       )}
       {app.error && <div className="err"><Icon name="nomove" size={20} color="var(--bad)" /> {app.error}</div>}
+      <Presence>
+        {drawer === 'rules' && <RulebookDrawer focus={null} onClose={() => setDrawer(null)} />}
+        {drawer === 'settings' && <SettingsDrawer inGame={false} onClose={() => setDrawer(null)} />}
+      </Presence>
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { EVENT_MINE } from './constants';
+import { isSafeTile, trackTile } from './board';
 import { createGame, newCycle } from './core';
 import { mulberry32 } from './rng';
 import type { Action, CardId, EventId, GameState, Intent } from './types';
@@ -213,6 +215,43 @@ export const DEMOS: DemoScript[] = [
     id: 'cardrain',
     build: () => fixture({ pawns: { 'p0:0': 5, 'p1:0': 10 }, vote: 'cardrain' }),
     steps: [{ act: 'TIMEOUT' }],
+  },
+  {
+    id: 'shuffle',
+    build: () => fixture({ pawns: { 'p0:0': 5, 'p1:0': 10 }, hands: { p0: ['turbo', 'shield'], p1: [] }, vote: 'shuffle' }),
+    steps: [{ act: 'TIMEOUT' }],
+  },
+  {
+    id: 'minefield',
+    build: () => {
+      // the mines are hidden, so the demo shows what they do: a mine is already waiting where this pawn is about to land
+      const S = fixture({ pawns: { 'p0:0': 5, 'p1:0': 25 }, dice: [3] });
+      const start = S.players[0].start;
+      let k = 8;
+      while (k < 20 && isSafeTile(trackTile(start, k, S.T))) k++;
+      S.pawns.find((p) => p.id === 'p0:0')!.progress = k - 3;
+      S.mines.push({ tile: trackTile(start, k, S.T), ownerId: EVENT_MINE, roundsLeft: 3 });
+      return S;
+    },
+    steps: [{ cursor: { k: 'pawn', id: 'p0:0' }, act: act('p0', { type: 'MOVE', pawnId: 'p0:0' }) }],
+  },
+  {
+    id: 'fog',
+    build: () => fixture({ pawns: { 'p0:0': 5, 'p1:0': 10 }, vote: 'fog' }),
+    steps: [{ act: 'TIMEOUT' }],
+  },
+  {
+    id: 'bully',
+    build: () => {
+      // p0 is picked as the bully: the rival's pawn on p0's side of the board is the target
+      const S = fixture({ pawns: { 'p0:0': 8, 'p1:0': 30 } });
+      S.phase = 'CAPTURE';
+      S.capture = { pawnId: '', tile: -1, options: ['p1:0'], by: 'p0', bully: true };
+      S.timerSeq = 1;
+      S.timer = { id: 1, kind: 'capture', ms: 10000, lead: 0 };
+      return S;
+    },
+    steps: [{ cursor: { k: 'pawn', id: 'p1:0' }, act: act('p0', { type: 'CAPTURE_PICK', pawnId: 'p1:0' }) }],
   },
   {
     id: 'leadertax',

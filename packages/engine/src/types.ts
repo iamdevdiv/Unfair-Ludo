@@ -1,7 +1,7 @@
 export type CardId =
   | 'hijack' | 'recoil' | 'turbo' | 'reroll' | 'swap' | 'shield'
   | 'dodge' | 'freeze' | 'steal' | 'mine' | 'resurrect' | 'switch';
-export type EventId = 'reverse' | 'double' | 'hijackday' | 'peace' | 'cardrain' | 'leadertax';
+export type EventId = 'reverse' | 'double' | 'hijackday' | 'peace' | 'cardrain' | 'leadertax' | 'shuffle' | 'minefield' | 'fog' | 'bully';
 export type PackId = 'classic' | 'chaos' | 'anarchy';
 export type Face = 1 | 2 | 3 | 4 | 5 | 6 | 'W';
 export type Phase = 'DRAFT' | 'EVENT_VOTE' | 'TURN_ROLL' | 'TURN_ACT' | 'REACTION' | 'CAPTURE' | 'DISCARD' | 'GAME_OVER';
@@ -76,7 +76,8 @@ export interface ReactionState {
   affected: string[];
   returnPhase: 'TURN_ROLL' | 'TURN_ACT';
 }
-export interface CaptureState { pawnId: string; tile: number; options: string[] }
+/** a pawn to send home, picked by the mover (a capture) or, with `bully`, by the Bully event's random player (`by`) */
+export interface CaptureState { pawnId: string; tile: number; options: string[]; by?: string; bully?: boolean }
 export interface DiscardState { playerId: string; returnPhase: 'TURN_ROLL' | 'TURN_ACT' | 'DRAFT_SIX' }
 
 export interface Cycle {
@@ -147,6 +148,7 @@ export type Intent =
   | { type: 'DRAFT_PICK'; index: number | 'skip'; discard?: number }
   | { type: 'VOTE'; index: number }
   | { type: 'DISCARD'; index: number }
+  | { type: 'DISCARD_CARD'; card: CardId }
   | { type: 'BACK' }
   | { type: 'LEAVE' };
 
@@ -203,7 +205,7 @@ export interface PublicState {
   draft: null | { kind: 'start' | 'six'; waiting: string[] };
   vote: null | { options: EventId[]; voted: string[]; result: VoteState['result']; auto: boolean };
   discardId: string | null;
-  capture: null | { moverId: string; tile: number; options: string[] };
+  capture: null | { moverId: string; tile: number; options: string[]; by: string; bully: boolean };
   winner: string | null;
   ranking: string[];
 }

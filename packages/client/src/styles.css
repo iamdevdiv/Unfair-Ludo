@@ -106,7 +106,9 @@ input { font-family: inherit; color: inherit; user-select: text; -webkit-user-se
 @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
 @keyframes halo { 0%, 100% { opacity: .45; transform: scale(.94); } 50% { opacity: 1; transform: scale(1.12); } }
 
-.toast { position: absolute; top: 4px; left: 50%; z-index: 30; transform: translateX(-50%); display: grid; place-items: center; width: 48px; height: 40px; border-radius: 999px; background: #0d0f22d9; border: 2px solid var(--tc); animation: toast 1.8s var(--ease-out) forwards; pointer-events: none; }
+.toast { position: absolute; top: 4px; left: 50%; z-index: 30; transform: translateX(-50%); display: grid; place-items: center; width: 48px; height: 40px; border-radius: 999px; background: #0d0f22d9; border: 2px solid var(--tc); animation: toast-in .22s var(--ease-out) both, toast-out .35s ease-in calc(var(--tms, 2400ms) - 350ms) forwards; pointer-events: none; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, -10px) scale(.8); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+@keyframes toast-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes toast { 0% { opacity: 0; transform: translate(-50%, -10px) scale(.8); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1); } 85% { opacity: 1; } 100% { opacity: 0; } }
 
 /* ───────────── die row ───────────── */
@@ -301,7 +303,8 @@ input { font-family: inherit; color: inherit; user-select: text; -webkit-user-se
 .game.lite .die-btn.pulse { outline: 3px solid var(--accent); outline-offset: -6px; }
 .game.reduced .die-btn.pulse, .game.reduced .pawn.sel .p-in, .game.reduced .avatar.selectable .av-face, .game.reduced .hand-card.react .card-art { animation: none; }
 .game.reduced .die-btn.pulse::before, .game.reduced .halo { animation: glow 1.2s ease-in-out infinite; }
-.game.reduced .finger-hint, .game.reduced .toast { animation-name: fade; }
+.game.reduced .finger-hint { animation-name: fade; }
+.game.reduced .toast:not(.wait-toast) { animation: fade .2s both, toast-out .35s ease-in calc(var(--tms, 2400ms) - 350ms) forwards; }
 @media (prefers-reduced-motion: reduce) {
   .game .die-btn.pulse, .game .pawn.sel .p-in, .game .avatar.selectable .av-face { animation: none; }
   .game .pawn .p-in.hop, .game .pawn.fly .p-in { animation: none; }
@@ -863,6 +866,12 @@ body { font-weight: 600; }
 .top .wait-toast .toast-text { font-size: 16px; }
 /* notices keep their natural width up to the strip's limit; long text is shrunk to fit (Game.tsx ToastText), never ellipsed */
 .top .toast:has(.toast-text), .top .wait-toast { width: max-content !important; }
+.top .toast-text.two { white-space: normal; text-align: center; line-height: 1.15; max-height: 2.3em; }
+/* waiting notices: text and timer bar sit together in the middle of the pill, with the same room above and below */
+.top .wait-toast { display: grid !important; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 8px; row-gap: 6px; padding: 9px 16px 9px 12px !important; top: calc(50% + env(safe-area-inset-top) / 2); transform: translate(-50%, -50%); }
+.top .wait-toast { justify-items: stretch; }
+.top .wait-toast > .icon { justify-self: center; }
+.top .wait-toast .tbar { position: static; display: block; width: 100%; grid-column: 1 / -1; left: auto; right: auto; bottom: auto; height: 4px; }
 .die-row { position: relative; grid-template-columns: 1fr auto 1fr; }
 .die-row .mode-text { bottom: calc(100% - 6px); z-index: 5; }
 .react-wrap { position: relative; }
@@ -890,3 +899,39 @@ body { font-weight: 600; }
 
 /* hand cards: room for each card's highlight ring */
 .hand { gap: 14px; }
+
+/* home page: rules and settings in the top corners (same spot as in the game) */
+.home-corner { position: absolute; top: calc(6px + env(safe-area-inset-top)); z-index: 5; }
+.home-corner.left { left: 10px; }
+.home-corner.right { right: 10px; }
+
+/* capture pick shown on the die */
+.die-btn.waiting { opacity: .3; pointer-events: none; }
+.die-zone { position: relative; }
+.die-wait { position: absolute; inset: 8px; z-index: 3; display: grid; place-items: center; pointer-events: none; }
+.die-wait.me { filter: drop-shadow(0 0 6px #ff4d5e88); }
+.tring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.tring circle { fill: none; stroke-width: 5; }
+.tring-bg { stroke: #ffffff26; }
+.tring-fg { stroke: var(--pc); stroke-linecap: round; stroke-dasharray: 100; animation: tring var(--d) linear var(--delay) both; }
+@keyframes tring { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 100; } }
+
+/* turn-order arrow after a Switch: it shows the new direction at once, then makes one turn that way */
+.dir-turn { animation: dirturn .8s cubic-bezier(.25,.9,.3,1) both; }
+@keyframes dirturn { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+/* rules: events sit three to a row; a lone last one is centred */
+.rule-grid:has(.rule-btn.event) { grid-template-columns: repeat(6, 1fr); }
+.rule-btn.event { grid-column: span 2; }
+.rule-btn.event:last-child:nth-child(3n + 1) { grid-column: 3 / span 2; }
+/* two left over in the last row: centre them as a pair */
+.rule-btn.event:nth-last-child(2):nth-child(3n + 1) { grid-column: 2 / span 2; }
+
+/* throw-away badge on the selected card: tap once to arm, again to discard */
+.trash-badge { position: absolute; top: -10px; right: -9px; z-index: 6; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #3a4096; border: 2px solid #ffffff55; box-shadow: 0 2px 6px #0008; }
+.trash-badge.armed { background: #ff4d5e; border-color: #fff; animation: tbadge .6s ease-in-out infinite; }
+@keyframes tbadge { 50% { transform: scale(1.12); } }
+.game.reduced .trash-badge.armed, .game.lite .trash-badge.armed { animation: none; }
+/* an unplayable card is dimmed on its own art, so the throw-away badge on it stays bright */
+.hand-card.no { opacity: 1; }
+.hand-card.no > .card-art, .hand-card.no > .card-timer { opacity: .55; }

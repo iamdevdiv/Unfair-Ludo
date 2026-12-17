@@ -3,7 +3,12 @@ import type { CardId, EventId, PackConfig, PackId } from './types';
 export const CARD_IDS: CardId[] = [
   'hijack', 'recoil', 'turbo', 'reroll', 'swap', 'shield', 'dodge', 'freeze', 'steal', 'mine', 'resurrect', 'switch',
 ];
-export const EVENT_IDS: EventId[] = ['reverse', 'double', 'hijackday', 'peace', 'cardrain', 'leadertax'];
+export const EVENT_IDS: EventId[] = ['reverse', 'double', 'hijackday', 'peace', 'cardrain', 'leadertax', 'shuffle', 'minefield', 'fog', 'bully'];
+/** Events that last for a while (one turn per player): they show the event chip and the start / end notices.
+ *  The rest do their whole job in one go (free cards, tax, card swap, laying mines), so the action itself is the only feedback. */
+export const EVENT_LASTING: EventId[] = ['reverse', 'double', 'hijackday', 'peace', 'fog'];
+/** owner id of the neutral mines the Minefield event lays */
+export const EVENT_MINE = 'event';
 
 export type CardCat = 'move' | 'attack' | 'defend' | 'utility';
 export const CARDS: Record<CardId, { cat: CardCat; timing: 'ANY' | 'POST' | 'REACTION'; weight: number; name: string }> = {
@@ -22,7 +27,7 @@ export const CARDS: Record<CardId, { cat: CardCat; timing: 'ANY' | 'POST' | 'REA
 };
 
 export const EVENT_NAMES: Record<EventId, string> = {
-  reverse: 'Reverse', double: 'Double', hijackday: 'Hijack Day', peace: 'Peace', cardrain: 'Card Rain', leadertax: 'Tax',
+  reverse: 'Reverse', double: 'Double', hijackday: 'Hijack Day', peace: 'Peace', cardrain: 'Card Rain', leadertax: 'Tax', shuffle: 'Shuffle', minefield: 'Minefield', fog: 'Fog', bully: 'Bully',
 };
 
 export const PACKS: Record<PackId, PackConfig> = {

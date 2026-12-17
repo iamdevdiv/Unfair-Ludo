@@ -161,8 +161,12 @@ export function trollCode(code: string | null | undefined): boolean {
   return true;
 }
 
+/** TRUH is also never handed out, but opening a link with it loads the page normally: the rickroll happens when Join is pressed */
+const JOIN_TROLL = 'TRUH';
+
 export async function joinRoom(code: string, name: string) {
   if (trollCode(code)) return;
+  if (code.toUpperCase() === JOIN_TROLL) { location.href = RICKROLL; return; }
   setState({ status: 'connecting', error: null });
   leaving = false;
   try {

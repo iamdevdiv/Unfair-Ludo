@@ -25,6 +25,17 @@ export function TimerBar({ ms, delay = 0, id, color = 'var(--accent)' }: { ms: n
   );
 }
 
+/** Drain ring: a circle that empties clockwise over the timer's duration (delay and duration frozen per timer id, like the bar). */
+export function TimerRing({ ms, delay = 0, id, color = 'var(--accent)' }: { ms: number; delay?: number; id: string | number; color?: string }) {
+  const frozen = useMemo(() => ({ delay, ms }), [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <svg className="tring" viewBox="0 0 64 64" aria-hidden key={id}>
+      <circle cx="32" cy="32" r="29" className="tring-bg" />
+      <circle cx="32" cy="32" r="29" className="tring-fg" pathLength={100} style={{ ['--pc' as any]: color, ['--d' as any]: `${Math.max(1, frozen.ms)}ms`, ['--delay' as any]: `${frozen.delay}ms` }} />
+    </svg>
+  );
+}
+
 const PIPS: Record<number, number[]> = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 export function Pips({ n }: { n: number }) {
   return (

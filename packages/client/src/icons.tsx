@@ -23,6 +23,11 @@ const P: Record<string, ReactNode> = {
   peace: <><path d="M3.500 13c4 .5 6-1.500 8-5 1 3 3 4.500 8.500 4.500-1.800 4-5.500 7-10 7-3 0-5-2.200-6.500-6.500z" className="fill" /><circle cx="15.500" cy="9" r=".6" /></>,
   cardrain: <><rect x="4" y="3" width="7" height="10" rx="1.800" className="fill" transform="rotate(-12 7.500 8)" /><rect x="13" y="8" width="7" height="10" rx="1.800" className="fill" transform="rotate(10 16.500 13)" /><path d="M6 17v3M10 18v3" /></>,
   leadertax: <><path d="M4 18 3 8l5 4 4-7 4 7 5-4-1 10z" className="fill" /><circle cx="12" cy="14.500" r="1.600" /></>,
+  bully: <><path d="M7 11V7.500a1.500 1.500 0 0 1 3 0V6a1.500 1.500 0 0 1 3 0v.500a1.500 1.500 0 0 1 3 0V11" /><path d="M7 11v3.500C7 17.500 9 20 12 20s5-2.500 5-5.500V11z" className="fill" /><path d="M10 11v2M13 11v2M16 11v2" /></>,
+  trash: <><path d="M4 7h16M9.500 7V4.500h5V7" /><path d="M6 7l1 13h10l1-13z" className="fill" /><path d="M10 11v6M14 11v6" /></>,
+  fog: <><path d="M7 14.500a4 4 0 0 1 .5-8 5 5 0 0 1 9.600 1.200A3.500 3.500 0 0 1 17 14.500z" className="fill" /><path d="M4 18h9M10 21h10M15 18h5" /></>,
+  minefield: <><circle cx="8" cy="15" r="4" className="fill" /><path d="M8 8.500v2M3.500 11l1.400 1.400M12.500 11l-1.400 1.400M2.500 15h2M13.500 15h-2" /><circle cx="17" cy="8" r="3" className="fill" /><path d="M17 3v1.500M13.500 5l1 1M20.500 5l-1 1M20.500 8H22M12 8h1.500" /></>,
+  shuffle: <><path d="M3.500 7h3.500c3 0 4.500 2 6 5s3 5 6 5h1.500M3.500 17h3.500c1.500 0 2.800-.6 3.800-1.800M13 8.200C14.100 7.500 15.200 7 17 7h2" /><path d="M17.500 4.500 20 7l-2.500 2.500M17.500 14.500 20 17l-2.500 2.500" /></>,
   capture: <><circle cx="9" cy="14" r="4" className="fill" /><path d="M15 6l5 5M20 6l-5 5" /></>,
   // ui
   die: <><rect x="3.500" y="3.500" width="17" height="17" rx="4.500" className="fill" /><circle cx="8.500" cy="8.500" r="1" /><circle cx="15.500" cy="15.500" r="1" /><circle cx="12" cy="12" r="1" /></>,
