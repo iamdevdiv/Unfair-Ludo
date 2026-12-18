@@ -31,7 +31,7 @@ function useLongPress(onLong: () => void, onTap: () => void) {
 
 function HandCard({ card, state, selected, discarding, onTap, onLong, timer, reason, trash }: {
   card: CardId; state: 'ok' | 'no' | 'react'; selected?: boolean; discarding?: boolean; onTap: () => void; onLong: () => void;
-  timer?: { id: number; ms: number; delay: number } | null; reason?: string | null;
+  timer?: { id: number; ms: number; of?: number; delay: number } | null; reason?: string | null;
   /** throw-away badge on the card: first tap arms it, the second tap discards */
   trash?: { armed: boolean; onTap: () => void } | null;
 }) {
@@ -39,7 +39,7 @@ function HandCard({ card, state, selected, discarding, onTap, onLong, timer, rea
   return (
     <button className={`hand-card ${state} ${selected ? 'selected' : ''} ${discarding ? 'discard' : ''} ${reason ? 'shake' : ''}`} data-anchor={`card:${card}`} {...lp}>
       <CardArt card={card} size={48} />
-      {timer && <span className="card-timer"><TimerPie size={26} color="#2fd07b" ms={timer.ms} delay={timer.delay} id={timer.id} /></span>}
+      {timer && <span className="card-timer"><TimerPie size={26} color="#2fd07b" ms={timer.ms} of={timer.of} delay={timer.delay} id={timer.id} /></span>}
       {reason && <span className="reason"><Icon name={REASON_ICON[reason] ?? 'nomove'} size={18} color="#fff" /></span>}
       {trash && (
         <span role="button" aria-label={trash.armed ? 'tap again to discard' : 'discard'} className={`trash-badge ${trash.armed ? 'armed' : ''}`}
@@ -54,6 +54,10 @@ function HandCard({ card, state, selected, discarding, onTap, onLong, timer, rea
 /** Notice text: keeps its normal size when it fits, shrinks only as much as a long message needs, and wraps to two lines before it gets tiny (never cut off). */
 function ToastText({ text }: { text: string }) {
   const ref = useRef<HTMLSpanElement>(null);
+  const prev = useRef('');
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  // while a notice that just grew is being "written", `partial` is the part shown so far (null = show it all)
+  const [typing, setTyping] = useState<{ full: string; partial: string } | null>(null);
   const fit = useCallback(() => {
     const el = ref.current;
     if (!el) return;
@@ -68,9 +72,26 @@ function ToastText({ text }: { text: string }) {
       while (el.scrollHeight > el.clientHeight + 1 && fs > 9) { fs -= 0.5; el.style.fontSize = `${fs}px`; }
     }
   }, []);
-  useLayoutEffect(fit, [text, fit]);
+  useLayoutEffect(() => {
+    fit(); // sized for the whole sentence first, so the size doesn't jump while it is being written
+    const old = prev.current;
+    prev.current = text;
+    if (timer.current) { clearInterval(timer.current); timer.current = null; }
+    const was = old.split(' '), words = text.split(' ');
+    const grew = old !== '' && words.length > was.length && was.every((w, i) => w === words[i]);
+    if (!grew || ref.current?.closest('.reduced, .lite')) { setTyping(null); return; }
+    // two notices merged into one: the new part is written onto the end, letter by letter
+    let n = old.length;
+    setTyping({ full: text, partial: text.slice(0, n) });
+    timer.current = setInterval(() => {
+      n++;
+      if (n >= text.length) { if (timer.current) clearInterval(timer.current); timer.current = null; setTyping(null); }
+      else setTyping({ full: text, partial: text.slice(0, n) });
+    }, 30);
+  }, [text, fit]);
+  useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
   useEffect(() => { window.addEventListener('resize', fit); return () => window.removeEventListener('resize', fit); }, [fit]);
-  return <span className="toast-text" ref={ref}>{text}</span>;
+  return <span className="toast-text" ref={ref}>{typing && typing.full === text ? typing.partial : text}</span>;
 }
 
 export function Game() {
@@ -97,7 +118,9 @@ export function Game() {
   useEffect(() => {
     let raf = 0, last = performance.now(), slow = 0, frames = 0, acc = 0;
     const loop = (t: number) => {
-      const dt = t - last; last = t; acc += dt; frames++;
+      const dt = t - last; last = t;
+      if (dt > 500) { raf = requestAnimationFrame(loop); return; } // the tab was in the background: that gap is not a slow frame
+      acc += dt; frames++;
       if (acc > 2000) { slow = acc / frames > 26 ? slow + 1 : 0; frames = 0; acc = 0; if (slow >= 2) setLite(true); }
       raf = requestAnimationFrame(loop);
     };
@@ -344,7 +367,7 @@ export function Game() {
             return (
               <div className="toast wait-toast"><Icon name="card" size={22} color="var(--accent)" />
                 <ToastText text={names.length === 1 ? `Waiting for ${names[0]} to pick a card` : `Waiting for ${names.length} players to pick a card`} />
-                {tv?.kind === 'draft' && <TimerBar ms={tv.ms} delay={tv.delay} id={tv.id} />}
+                {tv?.kind === 'draft' && <TimerBar ms={tv.ms} of={tv.of} delay={tv.delay} id={tv.id} />}
               </div>
             );
           })()}
@@ -364,7 +387,7 @@ export function Game() {
             selectable: avatarSelectable,
             dim: (id) => !!mode && mode.spec.kind === 'player' && !avatarSelectable(id),
             threat: (id) => !!pub.capture && pub.capture.options.some((o) => pub.pawns.find((w) => w.id === o)?.ownerId === id),
-            wait: (id) => (tv && ((tv.kind === 'draft' && pub.draft?.waiting?.includes(id)) || (tv.kind === 'capture' && id === pub.capture?.by && id !== playerId)) ? { id: tv.id, ms: tv.ms, delay: tv.delay } : null),
+            wait: (id) => (tv && ((tv.kind === 'draft' && pub.draft?.waiting?.includes(id)) || (tv.kind === 'capture' && id === pub.capture?.by && id !== playerId)) ? { id: tv.id, ms: tv.ms, of: tv.of, delay: tv.delay } : null),
           }}
           selected={mode?.picks} selectedTile={mode?.tile}
           mineTile={me?.mine?.tile ?? null}
@@ -402,7 +425,7 @@ export function Game() {
           </button>
           {capWait && (
             <span className={`die-wait ${capMine ? 'me' : ''}`} role="img" aria-label={capMine ? 'Tap a pawn to send home' : 'Waiting for the capture pick'}>
-              {capMine && tv?.kind === 'capture' && <TimerRing ms={tv.ms} delay={tv.delay} id={tv.id} color="#ff4d5e" />}
+              {capMine && tv?.kind === 'capture' && <TimerRing ms={tv.ms} of={tv.of} delay={tv.delay} id={tv.id} color="#ff4d5e" />}
               <Icon name={capMine ? 'capture' : 'hourglass'} size={capMine ? 34 : 30} color={capMine ? '#ff4d5e' : '#fff'} />
             </span>
           )}

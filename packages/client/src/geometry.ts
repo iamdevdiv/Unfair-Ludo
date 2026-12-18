@@ -163,23 +163,30 @@ export function buildGeo(A: number, viewerWedge: number): Geo {
   // name plates: outside the border, along the edge next to each base. Of the two edges at a corner, take the one that needs less extra room.
   const TW = A >= 5 ? 3.6 : 4.8, TH = A >= 5 ? 1.0 : 1.2, OFF = 0.55 + TH / 2;
   const area = (b: number[]) => (b[1] - b[0]) * (b[3] - b[2]);
+  const bx0 = x0, bx1 = x1; // the board's own width: plates slide along their edge to stay inside it, so the board's left and right corners stay at the screen edge
   const tags = Array.from({ length: A }, (_, w) => {
     let best: { x: number; y: number; rot: number; w: number; h: number; box: number[]; cost: number } | null = null;
     for (const j of [w, (w + 1) % A]) {
       const mid = { x: Ap * Math.cos(phi[j]), y: Ap * Math.sin(phi[j]) };
       const v = verts[w];
       const nx = Math.cos(phi[j]), ny = Math.sin(phi[j]);
-      const el = Math.hypot(mid.x - v.x, mid.y - v.y) || 1, k = (TW / 2 + 0.2) / el; // the plate's end sits at the board corner
-      const x = v.x + (mid.x - v.x) * k + nx * OFF, y = v.y + (mid.y - v.y) * k + ny * OFF;
+      const el = Math.hypot(mid.x - v.x, mid.y - v.y) || 1;
       let rot = ((phi[j] + Math.PI / 2) * 180) / Math.PI;
       rot = ((rot % 360) + 360) % 360;
       if (rot > 90 && rot <= 270) rot -= 180; else if (rot > 270) rot -= 360;
       const c = Math.cos((rot * Math.PI) / 180), s = Math.sin((rot * Math.PI) / 180);
       const hx = Math.abs(c) * TW / 2 + Math.abs(s) * TH / 2, hy = Math.abs(s) * TW / 2 + Math.abs(c) * TH / 2;
-      const box = [x - hx - 0.15, x + hx + 0.15, y - hy - 0.15, y + hy + 0.15];
-      const u = [Math.min(x0, box[0]), Math.max(x1, box[1]), Math.min(y0, box[2]), Math.max(y1, box[3])];
+      const place = (k: number) => {
+        const x = v.x + (mid.x - v.x) * k + nx * OFF, y = v.y + (mid.y - v.y) * k + ny * OFF;
+        return { x, y, box: [x - hx - 0.15, x + hx + 0.15, y - hy - 0.15, y + hy + 0.15] };
+      };
+      // start with the plate's end at the board corner, then slide it along the edge (away from the corner, up or down the border) until it no longer sticks out past the board's left or right side
+      const k0 = (TW / 2 + 0.2) / el, kMax = Math.max(k0, 1 - (TW / 2 + 0.2) / el);
+      let k = k0, at = place(k);
+      while ((at.box[0] < bx0 || at.box[1] > bx1) && k < kMax) { k = Math.min(kMax, k + 0.01); at = place(k); }
+      const u = [Math.min(x0, at.box[0]), Math.max(x1, at.box[1]), Math.min(y0, at.box[2]), Math.max(y1, at.box[3])];
       const cost = area(u) + Math.abs(rot) * 0.01;
-      if (!best || cost < best.cost) best = { x, y, rot, w: TW, h: TH, box, cost };
+      if (!best || cost < best.cost) best = { x: at.x, y: at.y, rot, w: TW, h: TH, box: at.box, cost };
     }
     return best!;
   });

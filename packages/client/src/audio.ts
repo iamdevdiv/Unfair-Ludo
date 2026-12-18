@@ -18,19 +18,26 @@ export const subscribePrefs = (fn: () => void) => { listeners.add(fn); return ()
 let ctx: AudioContext | null = null;
 function ac(): AudioContext | null {
   if (!prefs.sound) return null;
+  if (ctx && ctx.state === 'closed') ctx = null;
   if (!ctx) {
     const C = window.AudioContext || (window as any).webkitAudioContext;
     if (!C) return null;
     ctx = new C();
   }
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  // a context the browser paused (tab or app in the background; iOS calls it 'interrupted') has to be started again
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
   return ctx;
 }
-window.addEventListener('pointerdown', () => { if (prefs.sound) ac(); }, { passive: true });
+/** back from another tab or app: start the audio again straight away, and again on the first tap (some phones only allow it from a touch) */
+const wakeAudio = () => { if (prefs.sound && !document.hidden) ac(); };
+document.addEventListener('visibilitychange', wakeAudio);
+window.addEventListener('focus', wakeAudio);
+window.addEventListener('pageshow', wakeAudio);
+for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) window.addEventListener(ev, () => { if (prefs.sound) ac(); }, { passive: true });
 
 function tone(freq: number, dur: number, type: OscillatorType = 'triangle', vol = 0.12, delay = 0, slideTo?: number) {
   const c = ac();
-  if (!c) return;
+  if (!c || c.state !== 'running') return; // a paused context would hold the sound and fire it late, all at once
   const t = c.currentTime + delay;
   const o = c.createOscillator(), g = c.createGain();
   o.type = type;
@@ -45,7 +52,7 @@ function tone(freq: number, dur: number, type: OscillatorType = 'triangle', vol 
 }
 function noise(dur: number, vol = 0.08, delay = 0, hp = 800) {
   const c = ac();
-  if (!c) return;
+  if (!c || c.state !== 'running') return;
   const t = c.currentTime + delay;
   const buf = c.createBuffer(1, Math.max(1, Math.floor(c.sampleRate * dur)), c.sampleRate);
   const d = buf.getChannelData(0);

@@ -38,7 +38,7 @@ export function useApp(): AppState { return useSyncExternalStore((f) => { subs.a
 export const director = new Director();
 
 const dev = location.port === '5173' || location.port === '5174';
-const httpBase = dev ? `http://${location.hostname}:2567` : location.origin;
+export const httpBase = dev ? `http://${location.hostname}:2567` : location.origin;
 const wsBase = dev ? `ws://${location.hostname}:2567` : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
 const client = new Client(wsBase);
 let room: Room | null = null;
@@ -88,6 +88,7 @@ function attach(r: Room) {
       setTimeout(() => setState({ pulse: { id: Date.now(), color: from ? COLORS[from.colorShape] : '#ffd23f' } }), 1800);
     }
   });
+  on('rickroll', () => { location.href = RICKROLL; });
   on('rejected', () => { sfx.error(); setState({ rejectAt: Date.now() }); });
   on('toast', (m: { icon: string }) => setState({ lobbyToast: m.icon }));
   r.onLeave((code: number) => {

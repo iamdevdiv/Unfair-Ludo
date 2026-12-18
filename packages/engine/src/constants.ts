@@ -46,8 +46,8 @@ export const PACKS: Record<PackId, PackConfig> = {
 };
 
 export const SHAPES = ['circle', 'square', 'triangle', 'star', 'diamond', 'hexagon', 'heart', 'cross'] as const;
-export const CHAT_CHIPS = ['Nooo', 'GG', 'Revenge', 'Nice', 'Oops', 'Help', 'Mine!', 'Wait'];
-export const EMOJIS = ['😂', '😡', '😭', '🔥', '💀', '🎉', '👋', '🤝'];
+export const CHAT_CHIPS = ['Nooo', 'GG', 'Nice', 'Oops', 'Wait', 'Wtf'];
+export const EMOJIS = ['😂', '😡', '😭', '🔥', '💀', '🎉', '🥀', '🤝'];
 export const ROOM_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
 export const TIMING = {

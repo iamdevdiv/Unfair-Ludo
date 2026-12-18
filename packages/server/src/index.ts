@@ -32,6 +32,28 @@ const httpServer = http.createServer(async (req, res) => {
     res.end(JSON.stringify(body ?? { error: 'not_found' }));
     return;
   }
+  // /rig: pick a player in a room and set the message that replaces whatever they type in the chat
+  const rg = url.pathname.match(/^\/api\/rig\/([A-Za-z]{4})$/);
+  if (rg) {
+    const json = (status: number, body: unknown) => { res.writeHead(status, { ...cors, 'Access-Control-Allow-Headers': 'Content-Type', 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
+    if (req.method === 'OPTIONS') { res.writeHead(204, { ...cors, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type' }); res.end(); return; }
+    const roomId = codeToRoom.get(rg[1].toUpperCase());
+    const room = roomId ? (matchMaker.getLocalRoomById(roomId) as LudoRoom | undefined) : undefined;
+    if (!room) return json(404, { error: 'not_found' });
+    if (req.method === 'POST') {
+      let raw = '';
+      for await (const chunk of req) { raw += chunk; if (raw.length > 2048) return json(413, { error: 'too_big' }); }
+      let b: { playerId?: string; text?: string; rickroll?: boolean } = {};
+      try { b = JSON.parse(raw); } catch { return json(400, { error: 'bad_json' }); }
+      if (typeof b.rickroll === 'boolean') room.rickroll = b.rickroll;
+      else {
+        if (!room.lobby.some((p) => p.id === b.playerId)) return json(404, { error: 'no_player' });
+        const text = String(b.text ?? '').trim().slice(0, 200);
+        if (text) room.rigged.set(b.playerId!, text); else room.rigged.delete(b.playerId!);
+      }
+    }
+    return json(200, { rickroll: room.rickroll, players: room.lobby.map((p) => ({ id: p.id, name: p.name, rig: room.rigged.get(p.id) ?? '' })) });
+  }
   if (!fs.existsSync(dist)) { res.writeHead(404); res.end('client not built (run npm run build, or use npm run dev)'); return; }
   let file = path.join(dist, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
   if (!file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dist, 'index.html');

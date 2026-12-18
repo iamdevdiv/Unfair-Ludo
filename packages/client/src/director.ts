@@ -96,6 +96,7 @@ export class Director {
     const firstTime = !this.pub;
     this.pub = pub;
     if (snapshot || firstTime || document.hidden || this.queue.length + events.length > 14) {
+      if (document.hidden && !snapshot && !firstTime) this.cueAway(events);
       this.cancel();
       this.syncShown(pub);
       this.shown.rollInstant = true;
@@ -217,6 +218,35 @@ export class Director {
     }
   }
   private snd(fn: () => void) { if (!this.silent && !this.fast) fn(); }
+
+  /** The tab is in the background, so nothing is animated (the screen just catches up when you come back), but the sounds still come:
+   *  a few of the main ones, in order, so your turn or a capture is never missed. */
+  private cueAway(events: GEvent[]) {
+    if (this.silent) return;
+    const cues: (() => void)[] = [];
+    for (const e of events) {
+      let f: (() => void) | null = null;
+      switch (e.type) {
+        case 'roll': f = sfx.roll; break;
+        case 'capture': case 'bullied': f = sfx.capture; break;
+        case 'mine_explode': f = sfx.mine; break;
+        case 'finish': f = sfx.finish; break;
+        case 'dodge': f = sfx.dodge; break;
+        case 'freeze': f = sfx.freeze; break;
+        case 'card_play': f = (sfx as Record<string, () => void>)[e.card === 'freeze' ? 'card' : e.card === 'mine' ? 'minePlace' : e.card] ?? sfx.card; break;
+        case 'minefield': f = sfx.minePlace; break;
+        case 'bully': case 'shuffle': f = sfx.pop; break;
+        case 'event_start': if (e.lasting) f = sfx.pop; break;
+        case 'turn_skipped': if (e.reason === 'frozen') f = sfx.thaw; break;
+        case 'turn_start': if (e.playerId === this.viewerId) f = sfx.turn; break;
+        case 'vote_result': f = sfx.vote; break;
+        case 'game_over': f = sfx.win; break;
+      }
+      if (f && cues[cues.length - 1] !== f) cues.push(f);
+    }
+    // keep the ones that matter most: the last few
+    cues.slice(-4).forEach((f, i) => setTimeout(f, i * 300));
+  }
   private setPawn(id: string, patch: Partial<ShownPawn>) {
     const cur = this.shown.pawns[id] ?? { progress: 0, ms: 0, hop: 0, shield: 0, fly: false };
     this.shown = { ...this.shown, pawns: { ...this.shown.pawns, [id]: { ...cur, ...patch } } };
@@ -282,7 +312,9 @@ export class Director {
         return;
       }
       case 'mine_explode': {
-        this.toast('mine', '#ff7a2f', `${this.pname(e.ownerId)} stepped on a mine`);
+        // a mine a player placed names its owner; a Minefield mine has no owner
+        const mineBy = ((e.mineOwners ?? []) as string[]).map((id) => this.pub?.players.find((p) => p.id === id)?.name).find(Boolean);
+        this.toast('mine', '#ff7a2f', `${this.pname(e.ownerId)} stepped on ${mineBy ? `${mineBy}'s` : 'a'} mine`);
         this.setPawn(e.pawnId, { progress: 0, ms: 560, fly: true });
         this.addFx({ kind: 'burst', at: `tile:${e.tile}`, tone: 'mine', dur: 700 });
         this.snd(sfx.mine);
@@ -350,8 +382,10 @@ export class Director {
         this.addFx({ kind: 'flight', from: `avatar:${e.playerId}`, to: `avatar:${e.actorId}`, icon: 'dodge', dur: 420 });
         {
           const who = this.pub?.players.find((p) => p.id === e.playerId)?.name ?? 'Someone';
-          const what = e.card === 'mine' ? 'the mine' : (CARDS as any)[e.card]?.name ?? 'the card';
-          this.toast('dodge', '#2fd07b', e.card === 'mine' ? `${who} dodged the mine` : `${who} dodged ${this.pname(e.actorId)}'s ${what}`);
+          const what = (CARDS as any)[e.card]?.name ?? 'the card';
+          // a mine a player placed names its owner; a Minefield mine has no owner
+          const owner = this.pub?.players.find((p) => p.id === e.actorId)?.name;
+          this.toast('dodge', '#2fd07b', e.card === 'mine' ? (owner ? `${who} dodged ${owner}'s mine` : `${who} dodged the mine`) : `${who} dodged ${this.pname(e.actorId)}'s ${what}`);
         }
         this.snd(sfx.dodge);
         this.emit();

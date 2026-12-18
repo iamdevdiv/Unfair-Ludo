@@ -37,6 +37,10 @@ export class LudoRoom extends Room {
   chatSeq = 0;
   lastChatAt = new Map<string, number>();
   lastEmojiAt = new Map<string, number>();
+  /** /rig: whatever these players type in the chat is replaced by the message set for them */
+  rigged = new Map<string, string>();
+  /** /rig: when the host presses Start, everyone (the host too) is sent to the rickroll and the game does not start */
+  rickroll = false;
   joinSeq = 0;
 
   onCreate() {
@@ -74,6 +78,7 @@ export class LudoRoom extends Room {
       const here = this.lobby.filter((p) => p.connected);
       if (here.length < 2) return client.send('toast', { icon: 'users' });
       if (!here.every((p) => p.ready || p.id === this.hostId)) return client.send('toast', { icon: 'check' });
+      if (this.rickroll) { this.clients.forEach((c) => c.send('rickroll')); return; }
       this.startGame(here);
     });
     this.onMessage('rematch', (client) => {
@@ -92,7 +97,7 @@ export class LudoRoom extends Room {
       const now = Date.now();
       if (now - (this.lastChatAt.get(p.id) ?? 0) < 1000) return;
       this.lastChatAt.set(p.id, now);
-      const msg: ChatMsg = { id: ++this.chatSeq, from: p.id, name: p.name, text, t: now };
+      const msg: ChatMsg = { id: ++this.chatSeq, from: p.id, name: p.name, text: this.rigged.get(p.id) ?? text, t: now };
       this.chat.push(msg);
       if (this.chat.length > 50) this.chat.shift();
       this.broadcast('chat', msg);

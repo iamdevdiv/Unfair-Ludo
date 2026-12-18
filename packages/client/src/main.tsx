@@ -4,6 +4,7 @@ import '@fontsource-variable/fredoka';
 import '@fontsource-variable/nunito';
 import './styles.css';
 import { Game } from './Game';
+import { Rig } from './Rig';
 import { Home, Lobby } from './Lobby';
 import { tryResume, trollCode, useApp, wake } from './store';
 
@@ -29,4 +30,5 @@ function App() {
   );
 }
 
-if (!trollCode(new URLSearchParams(location.search).get('room'))) createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+const rigPage = location.pathname.replace(/\/+$/, '') === '/rig';
+if (!trollCode(new URLSearchParams(location.search).get('room'))) createRoot(document.getElementById('root')!).render(<StrictMode>{rigPage ? <Rig /> : <App />}</StrictMode>);

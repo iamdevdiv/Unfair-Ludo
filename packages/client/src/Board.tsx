@@ -4,6 +4,7 @@ import { Icon } from './icons';
 import { buildGeo, pawnXY, tileKeyFor, type Geo, type XY } from './geometry';
 import { COLORS, DARK, PawnGlyph } from './shapes';
 import type { Shown } from './director';
+import { useDrain } from './ui';
 
 const STAR = (() => {
   const pts: string[] = [];
@@ -46,7 +47,7 @@ export interface PlateCtl {
   selectable: (id: string) => boolean;
   dim: (id: string) => boolean;
   threat: (id: string) => boolean;
-  wait: (id: string) => { id: number | string; ms: number; delay: number } | null;
+  wait: (id: string) => { id: number | string; ms: number; of?: number; delay: number } | null;
 }
 interface PlateHandlers { down: (id: string) => void; up: (id: string, e: React.PointerEvent) => void; cancel: () => void }
 
@@ -85,10 +86,15 @@ function BaseTag({ t, q, max, ctl, h: hd }: { t: Geo['tags'][number]; q: PublicS
         return <rect key={`${i}-${cls ? anim!.k : 0}`} className={cls} x={-row / 2 + i * (pw + gap)} y={h * 0.25} width={pw} height={h * 0.12} rx={0.04} fill="#fff" fillOpacity={i < n ? 0.95 : 0.15} />;
       })}
       {mark && <g transform={`translate(${w / 2 - h * 0.62} ${-h * 0.34}) scale(${(h * 0.5) / 24})`}><Icon name={mark} size={24} color="#ffc93c" /></g>}
-      {wait && <rect key={wait.id} className="plate-wait" x={-w / 2 + h * 0.35} y={h / 2 - h * 0.1} width={w - h * 0.7} height={h * 0.05} rx={0.03} fill="#ffd23f"
-        style={{ ['--d' as any]: `${Math.max(1, wait.ms)}ms`, ['--delay' as any]: `${wait.delay}ms` }} />}
+      {wait && <PlateWait key={wait.id} t={wait} x={-w / 2 + h * 0.35} y={h / 2 - h * 0.1} width={w - h * 0.7} height={h * 0.05} />}
     </g>
   );
+}
+
+/** the line under a plate whose player the game is waiting for; timing frozen per timer so a fresh snapshot never makes it jump */
+function PlateWait({ t, x, y, width, height }: { t: { id: number | string; ms: number; of?: number; delay: number }; x: number; y: number; width: number; height: number }) {
+  const f = useDrain(t.id, t.ms, t.of, t.delay);
+  return <rect className="plate-wait" x={x} y={y} width={width} height={height} rx={0.03} fill="#ffd23f" style={{ ['--d' as any]: `${f.d}ms`, ['--delay' as any]: `${f.delay}ms` }} />;
 }
 
 /** Turn order: one small arrow on the border of the centre circle, clockwise (seat order) or the other way (after a Switch).

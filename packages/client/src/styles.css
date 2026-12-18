@@ -256,6 +256,8 @@ input { font-family: inherit; color: inherit; user-select: text; -webkit-user-se
 .chat-input { display: grid; grid-template-columns: 1fr 52px; gap: 8px; }
 .chat-input input { min-height: 48px; border-radius: 14px; border: 2px solid var(--surface-2); background: var(--bg-0); padding: 0 12px; font-size: 16px; outline: none; }
 .chat-input .btn { min-width: 52px; }
+/* no 3D ledge under the send button, so its face is exactly as tall as the text box */
+.chat-input .btn.primary, .chat-input .btn.primary:active:not(:disabled) { box-shadow: inset 0 2px 0 #fff9; border-radius: 14px; }
 .rule-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
 .rule-btn { height: 58px; border: 2px solid transparent; border-radius: 12px; background: var(--surface); display: grid; place-items: center; padding: 0; overflow: hidden; }
 .rule-btn.on { border-color: var(--accent); }
@@ -932,3 +934,13 @@ body { font-weight: 600; }
 /* an unplayable card is dimmed on its own art, so the throw-away badge on it stays bright */
 .hand-card.no { opacity: 1; }
 .hand-card.no > .card-art, .hand-card.no > .card-timer { opacity: .55; }
+
+/* "Send which pawn home?": the whole pawn box is scaled down in proportion (not just made shorter), so the label and the boxes fit inside the hand row and the label sits below the die */
+.pick-inline { padding-bottom: 2px; }
+.pick-inline .pick-title { line-height: 15px; }
+.pick-inline .pick-token { width: 55px; padding: 4px 3px; gap: 4px; border-radius: 15px; }
+.pick-inline .pick-token > svg:first-child { width: 36px; height: 36px; }
+.pick-inline .prog { width: 40px; height: 5px; }
+
+/* vote timer: a solid ring that stays round the pie, so a finished timer reads as a ring and not as a thin leftover edge */
+.sheet-top .pie .wipe { inset: 2px; }

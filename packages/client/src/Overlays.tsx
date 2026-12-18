@@ -46,7 +46,7 @@ export function Sheet({ children, onClose, center, cls = '' }: { children: React
 }
 
 // ───────────────── draft ─────────────────
-export function DraftOverlay({ pub, me, timer }: { pub: PublicState; me: PrivateState | null; timer: { id: number; ms: number; delay: number } | null }) {
+export function DraftOverlay({ pub, me, timer }: { pub: PublicState; me: PrivateState | null; timer: { id: number; ms: number; of?: number; delay: number } | null }) {
   const [discard, setDiscard] = useState<number | null>(null);
   const [shake, setShake] = useState(0);
   const d = me?.draft;
@@ -60,7 +60,7 @@ export function DraftOverlay({ pub, me, timer }: { pub: PublicState; me: Private
   return (
     <Sheet cls="draft">
       <div className="sheet-top">
-        {timer && <TimerPie size={30} color="var(--accent)" ms={timer.ms} delay={timer.delay} id={timer.id} />}
+        {timer && <TimerPie size={30} color="var(--accent)" ms={timer.ms} of={timer.of} delay={timer.delay} id={timer.id} />}
         <div className="sheet-title"><Icon name="card" size={22} color="var(--accent)" /><span>{d.picksLeft > 1 ? `Pick ${d.picksLeft} cards` : 'Pick a card'}</span></div>
         {d.canSkip && <button className="btn icon ghost" onClick={() => sendIntent({ type: 'DRAFT_PICK', index: 'skip' })} aria-label="skip"><Icon name="x" size={22} /></button>}
       </div>
@@ -86,7 +86,7 @@ export function DraftOverlay({ pub, me, timer }: { pub: PublicState; me: Private
 }
 
 // ───────────────── event vote ─────────────────
-export function VoteOverlay({ pub, me, timer }: { pub: PublicState; me: PrivateState | null; timer: { id: number; ms: number; delay: number } | null }) {
+export function VoteOverlay({ pub, me, timer }: { pub: PublicState; me: PrivateState | null; timer: { id: number; ms: number; of?: number; delay: number } | null }) {
   const v = pub.vote;
   const [wheel, setWheel] = useState<number | null>(null);
   const res = v?.result;
@@ -111,7 +111,7 @@ export function VoteOverlay({ pub, me, timer }: { pub: PublicState; me: PrivateS
   return (
     <Sheet cls="vote">
       <div className="sheet-top">
-        {timer && !res && <TimerPie size={30} color="var(--accent)" ms={timer.ms} delay={timer.delay} id={timer.id} />}
+        {timer && !res && <TimerPie size={30} color="var(--accent)" ms={timer.ms} of={timer.of} delay={timer.delay} id={timer.id} />}
       </div>
       <div className="sheet-title vote-title">
         <Icon name={v.auto ? 'die' : res ? 'check' : 'users'} size={22} color="var(--accent)" />
