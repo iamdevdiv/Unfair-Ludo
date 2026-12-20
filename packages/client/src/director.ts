@@ -26,6 +26,8 @@ export interface Shown {
   log: { id: number; icon: string }[];
   /** playerId → home base frosted over (follows the freeze / thaw events, not the confirmed state) */
   frozen: Record<string, boolean>;
+  /** the event vote sheet is up: it opens only once every animation before the vote has played, and stays through the result */
+  voteOpen: boolean;
 }
 
 export function reducedMotion(): boolean {
@@ -33,7 +35,7 @@ export function reducedMotion(): boolean {
 }
 
 export class Director {
-  shown: Shown = { pawns: {}, dice: null, rollSeq: 0, rollInstant: true, settled: true, fx: [], noMoveAt: 0, toast: null, tick: 0, log: [], frozen: {} };
+  shown: Shown = { pawns: {}, dice: null, rollSeq: 0, rollInstant: true, settled: true, fx: [], noMoveAt: 0, toast: null, tick: 0, log: [], frozen: {}, voteOpen: false };
   pub: PublicState | null = null;
   viewerId = '';
   silent = false;
@@ -41,7 +43,6 @@ export class Director {
   private queue: GEvent[] = [];
   private running = false;
   private epoch = 0;
-  private fast = false;
   private sleepers = new Set<() => void>();
   private subs = new Set<() => void>();
   private fxSeq = 0;
@@ -60,7 +61,7 @@ export class Director {
   }
 
   private sleep(ms: number): Promise<void> {
-    if (this.fast || ms <= 0) return Promise.resolve();
+    if (ms <= 0) return Promise.resolve();
     return new Promise((res) => {
       const done = () => { clearTimeout(t); this.sleepers.delete(done); res(); };
       const t = setTimeout(done, ms);
@@ -68,17 +69,9 @@ export class Director {
     });
   }
 
-  /** tap to fast-forward */
-  skip() {
-    if (!this.busy) return;
-    this.fast = true;
-    [...this.sleepers].forEach((f) => f());
-  }
-
   private cancel() {
     this.epoch++;
     this.queue.length = 0;
-    this.fast = false;
     [...this.sleepers].forEach((f) => f());
     this.running = false;
   }
@@ -88,7 +81,7 @@ export class Director {
     for (const p of pub.pawns) pawns[p.id] = { progress: p.progress, ms: 0, hop: this.shown.pawns[p.id]?.hop ?? 0, shield: p.shield, fly: false };
     const frozen: Record<string, boolean> = {};
     for (const q of pub.players ?? []) if (q.frozen) frozen[q.id] = true; // reset / retry pass a bare placeholder state with no players
-    this.shown = { ...this.shown, pawns, dice: pub.dice, settled: true, fx: keepFx ? this.shown.fx : [], frozen };
+    this.shown = { ...this.shown, pawns, dice: pub.dice, settled: true, fx: keepFx ? this.shown.fx : [], frozen, voteOpen: pub.phase === 'EVENT_VOTE' };
   }
 
   /** a new confirmed state + the events that led to it */
@@ -118,7 +111,6 @@ export class Director {
       try { await this.play(e, my); } catch { /* never let an animation bug block the game */ }
     }
     if (my !== this.epoch) return;
-    this.fast = false;
     this.running = false;
     if (this.pub) {
       const latest = this.pub;
@@ -135,7 +127,6 @@ export class Director {
   flight(from: string, to: string, emoji: string, label?: string) { this.addFx({ kind: 'flight', from, to, emoji, label, dur: 3600 }); this.emit(); }
 
   private addFx(f: Omit<Fx, 'id'>) {
-    if (this.fast) return;
     const fx: Fx = { ...f, id: ++this.fxSeq };
     this.shown = { ...this.shown, fx: [...this.shown.fx, fx] };
     setTimeout(() => { this.shown = { ...this.shown, fx: this.shown.fx.filter((x) => x.id !== fx.id) }; this.emit(); }, f.dur + 80);
@@ -159,7 +150,6 @@ export class Director {
     return `${a} · ${b}`;
   }
   private toast(icon: string, color = '#ffd23f', text?: string) {
-    if (this.fast) return;
     const now = performance.now();
     // a notice that follows another within a moment is joined to it instead of waiting its turn
     const last = this.toastQ[this.toastQ.length - 1];
@@ -217,7 +207,7 @@ export class Director {
       default: return null;
     }
   }
-  private snd(fn: () => void) { if (!this.silent && !this.fast) fn(); }
+  private snd(fn: () => void) { if (!this.silent) fn(); }
 
   /** The tab is in the background, so nothing is animated (the screen just catches up when you come back), but the sounds still come:
    *  a few of the main ones, in order, so your turn or a capture is never missed. */
@@ -263,7 +253,7 @@ export class Director {
         this.shown = {
           ...this.shown,
           dice: (e.dice as any[]).map((f) => ({ face: f, value: f === 'W' ? null : f })),
-          rollSeq: this.shown.rollSeq + 1, rollInstant: this.fast || rm, settled: false,
+          rollSeq: this.shown.rollSeq + 1, rollInstant: rm, settled: false,
         };
         this.snd(sfx.roll);
         this.emit();
@@ -479,7 +469,18 @@ export class Director {
         this.toast(e.eventId, '#a66bff', EVENT_NAMES[e.eventId as keyof typeof EVENT_NAMES]); this.snd(sfx.pop); this.emit(); await this.sleep(rm ? 300 : 1300); return;
       }
       case 'tax_none': this.toast('leadertax', '#a66bff', 'Leader has nothing to lose'); this.emit(); await this.sleep(rm ? 300 : 1200); return;
-      case 'vote_result': this.snd(sfx.vote); return;
+      case 'vote_start': this.shown = { ...this.shown, voteOpen: true }; this.emit(); return;
+      case 'vote_result': {
+        // the result (and the tie spinner) stays on screen, then the sheet closes
+        this.shown = { ...this.shown, voteOpen: true };
+        this.snd(sfx.vote);
+        this.emit();
+        await this.sleep(rm ? 1200 : 2500);
+        if (!alive()) return;
+        this.shown = { ...this.shown, voteOpen: false };
+        this.emit();
+        return;
+      }
       case 'game_over': this.snd(sfx.win); return;
       default: return;
     }

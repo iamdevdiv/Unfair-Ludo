@@ -1,4 +1,4 @@
-import { activeP, legalFor, P } from './core';
+import { activeP, legalFor, LOG_SHOWN, P } from './core';
 import type { GameState, PrivateState, PublicState } from './types';
 
 /** Public state: contains no hands, no mines (not a player's own, not the Minefield's: nobody sees where they are), no draft options (A-4). */
@@ -19,6 +19,7 @@ export function publicView(S: GameState): PublicState {
     })),
     pawns: S.pawns.map((p) => ({ id: p.id, ownerId: p.ownerId, progress: p.progress, shield: p.shield, gone: p.gone })),
     activeEvent: S.activeEvent && { id: S.activeEvent.id, served: [...S.activeEvent.served] },
+    log: S.log.slice(-LOG_SHOWN).map((e) => ({ ...e })),
     settings: S.settings,
     arms: S.arms,
     T: S.T,

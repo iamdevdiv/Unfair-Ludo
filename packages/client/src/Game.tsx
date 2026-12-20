@@ -173,19 +173,12 @@ export function Game() {
   useEffect(() => { if (!trash?.armed) return; const t = setTimeout(() => setTrash((s) => (s ? { ...s, armed: false } : s)), 3000); return () => clearTimeout(t); }, [trash?.armed]);
 
   // phase overlays win: close user-opened overlays
-  // the vote result (and the tie spinner) stays on screen for a full 2.3s even if the next phase's update lands right behind it
-  const heldVote = useRef<{ vote: NonNullable<PublicState['vote']>; at: number } | null>(null);
-  const [, bumpHold] = useState(0);
-  if (pub?.phase === 'EVENT_VOTE' && pub.vote?.result) { if (!heldVote.current) heldVote.current = { vote: pub.vote, at: performance.now() }; else heldVote.current.vote = pub.vote; }
-  else if (pub?.phase === 'EVENT_VOTE') heldVote.current = null;
-  const holdLeft = heldVote.current && pub?.phase !== 'EVENT_VOTE' ? 2300 - (performance.now() - heldVote.current.at) : 0;
-  const holding = holdLeft > 0 && pub?.phase !== 'GAME_OVER';
-  useEffect(() => {
-    if (!holding) { if (pub?.phase !== 'EVENT_VOTE') heldVote.current = null; return; }
-    const h = setTimeout(() => bumpHold((n) => n + 1), holdLeft + 20);
-    return () => clearTimeout(h);
-  }, [holding, holdLeft > 0]); // eslint-disable-line react-hooks/exhaustive-deps
-  const phaseOverlay = !pub ? null : pub.phase === 'GAME_OVER' ? 'over' : (pub.phase === 'DRAFT' ? 'draft' : pub.phase === 'EVENT_VOTE' || holding ? 'vote' : null);
+  // the vote sheet opens, and closes, on the director's schedule: after every animation before the vote has played, and after the result has been shown.
+  // `lastVote` keeps the vote's data for the moment the confirmed state has already moved on.
+  const lastVote = useRef<NonNullable<PublicState['vote']> | null>(null);
+  if (pub?.vote) lastVote.current = pub.vote;
+  const voteSheet = shown.voteOpen && pub?.phase !== 'GAME_OVER' && !!(pub?.vote ?? lastVote.current);
+  const phaseOverlay = !pub ? null : pub.phase === 'GAME_OVER' ? 'over' : (pub.phase === 'DRAFT' ? 'draft' : voteSheet ? 'vote' : null);
   useEffect(() => { setPicker(null); }, [pub?.phase, pub?.activeId]);
   useEffect(() => { if (phaseOverlay) { setDrawer(null); setPicker(null); setEmoji(null); setMode(null); } }, [phaseOverlay]);
 
@@ -490,10 +483,10 @@ export function Game() {
       {/* ───── overlays (one at a time) ───── */}
       <Presence>
         {overlay === 'draft' && <DraftOverlay pub={pub} me={me} timer={tv && tv.kind === 'draft' ? tv : null} />}
-        {overlay === 'vote' && <VoteOverlay pub={holding && heldVote.current ? { ...pub, phase: 'EVENT_VOTE', vote: heldVote.current.vote } : pub} me={me} timer={tv && tv.kind === 'vote' ? tv : null} />}
+        {overlay === 'vote' && <VoteOverlay pub={pub.vote ? pub : { ...pub, phase: 'EVENT_VOTE', vote: lastVote.current }} me={me} timer={tv && tv.kind === 'vote' ? tv : null} />}
         {overlay === 'over' && <GameOver pub={pub} playerId={playerId} lobby={lobby} />}
         {overlay === 'emoji' && emojiTarget && <EmojiRing target={{ id: emojiTarget.id, shape: emojiTarget.colorShape, name: emojiTarget.name }} onClose={() => setEmoji(null)} />}
-        {overlay === 'drawer' && drawer === 'chat' && <ChatDrawer chat={app.chat} playerId={playerId} players={players} onClose={() => setDrawer(null)} />}
+        {overlay === 'drawer' && drawer === 'chat' && <ChatDrawer chat={app.chat} log={pub.log} playerId={playerId} players={players} onClose={() => setDrawer(null)} />}
         {overlay === 'drawer' && drawer === 'rules' && <RulebookDrawer focus={rulesFocus} onClose={() => setDrawer(null)} />}
         {overlay === 'drawer' && drawer === 'settings' && <SettingsDrawer inGame onClose={() => setDrawer(null)} />}
       </Presence>

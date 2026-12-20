@@ -112,6 +112,8 @@ export interface GameState {
   mines: Mine[];
   activeEvent: { id: EventId; served: string[] } | null;
   lastEventId: EventId | null;
+  /** what happened, oldest first, kept short (the history tab in the chat drawer) */
+  log: LogEntry[];
   /** events come in turns: a vote, then one the game picks at random, and so on (counts the events held so far) */
   eventSlots: number;
   /** events that won a player vote so far: the game never picks these at random (until all have been voted in) */
@@ -135,6 +137,17 @@ export interface GameState {
   ranking: string[];
 }
 
+/** one line of the game history: `by` did something to `to` (player ids) */
+export interface LogEntry {
+  id: number;
+  round: number;
+  type: 'capture' | 'bullied' | 'mine' | 'finish' | 'card' | 'dodge' | 'sixes' | 'afk' | 'left' | 'frozen' | 'event';
+  by?: string;
+  to?: string;
+  card?: string;
+  event?: EventId;
+  auto?: boolean;
+}
 export interface GEvent { id: number; type: string; [k: string]: any }
 
 export type Intent =
@@ -196,6 +209,7 @@ export interface PublicState {
   players: PublicPlayer[];
   pawns: { id: string; ownerId: string; progress: number; shield: number; gone: boolean }[];
   activeEvent: { id: EventId; served: string[] } | null;
+  log: LogEntry[];
   settings: Settings;
   arms: number;
   T: number;

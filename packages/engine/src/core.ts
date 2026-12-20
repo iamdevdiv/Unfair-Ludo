@@ -1,8 +1,8 @@
 import { CARDS, EVENT_IDS, EVENT_LASTING, EVENT_MINE, PACKS, TIMING } from './constants';
-import { armsFor, isCardTile, isSafeTile, progressForTile, seatWedges, trackTile } from './board';
+import { armsFor, isCardTile, isSafeTile, progressForTile, seatWedges, tileArm, trackTile } from './board';
 import { pickWeighted, rint, shuffle } from './rng';
 import type {
-  Action, CardId, CardInfo, Cycle, EventId, Face, GameState, GEvent, Legal, MoveClass, Pawn, Player, Rng,
+  Action, CardId, CardInfo, Cycle, EventId, Face, GameState, GEvent, Legal, LogEntry, MoveClass, Pawn, Player, Rng,
   Settings, TargetSpec, Targets, TimerKind,
 } from './types';
 
@@ -64,7 +64,7 @@ export function createGame(
   for (const pl of players) for (let k = 0; k < 4; k++) pawns.push({ id: `${pl.id}:${k}`, ownerId: pl.id, progress: k === 0 && init.settings.headStart ? 1 : 0, shield: 0, gone: false });
   const S: GameState = {
     phase: 'DRAFT', round: 0, activeSeat: 0, dir: 1, consecutiveSixes: 0, dice: null, roll: null, wildPending: false,
-    cyc: newCycle(1), players, pawns, mines: [], activeEvent: null, lastEventId: null, eventSlots: 0, votedEvents: [],
+    cyc: newCycle(1), players, pawns, mines: [], activeEvent: null, lastEventId: null, log: [], eventSlots: 0, votedEvents: [],
     lastHijackVictimId: null, lastRecoilVictimId: null, settings: init.settings, pack, arms, T,
     draft: null, vote: null, reaction: null, discard: null, capture: null, timer: null, timerSeq: 0, eventSeq: 0,
     turnTimedOut: false, winner: null, ranking: [],
@@ -77,9 +77,43 @@ export function createGame(
   return { state: S, events: c.ev };
 }
 
+export const LOG_KEPT = 150;
+export const LOG_SHOWN = 80;
+const ownerOf = (S: GameState, pawnId: string) => S.pawns.find((p) => p.id === pawnId)?.ownerId;
+
+/** the events worth keeping in the history: things that happen to someone and are easy to miss */
+function logLine(S: GameState, e: GEvent): LogEntry | null {
+  const base = { id: e.id, round: S.round };
+  switch (e.type) {
+    case 'capture': return { ...base, type: 'capture', by: ownerOf(S, e.byPawnId), to: e.ownerId };
+    case 'bullied': return { ...base, type: 'bullied', by: e.bullyId, to: e.ownerId };
+    case 'mine_explode': return { ...base, type: 'mine', by: e.mineOwners?.[0], to: e.ownerId };
+    case 'finish': return { ...base, type: 'finish', by: e.ownerId };
+    case 'card_play': {
+      const to = e.targetId ?? (e.pawnIds?.length ? ownerOf(S, e.pawnIds[0]) : undefined);
+      return { ...base, type: 'card', by: e.playerId, to: to && to !== e.playerId ? to : undefined, card: e.card };
+    }
+    case 'dodge': return { ...base, type: 'dodge', by: e.playerId, to: e.actorId, card: e.card };
+    case 'three_sixes': return { ...base, type: 'sixes', by: e.playerId };
+    case 'afk': return { ...base, type: 'afk', by: e.playerId };
+    case 'left': return { ...base, type: 'left', by: e.playerId };
+    case 'turn_skipped': return e.reason === 'frozen' ? { ...base, type: 'frozen', by: e.playerId } : null;
+    case 'event_start': return { ...base, type: 'event', event: e.eventId, auto: !!e.auto };
+    default: return null;
+  }
+}
+
 function mkCtx(S: GameState, rng: Rng): Ctx {
   const ev: GEvent[] = [];
-  return { S, ev, rng, emit(type, data = {}) { ev.push({ id: ++S.eventSeq, type, ...data }); } };
+  return {
+    S, ev, rng,
+    emit(type, data = {}) {
+      const e = { id: ++S.eventSeq, type, ...data };
+      ev.push(e);
+      const l = logLine(S, e);
+      if (l) { S.log.push(l); if (S.log.length > LOG_KEPT) S.log.shift(); }
+    },
+  };
 }
 
 // ───────────────────────── timers ─────────────────────────
@@ -244,12 +278,12 @@ function landPawn(c: Ctx, pawn: Pawn, to: number, kind: 'normal' | 'hijack' | 't
 }
 
 /** the mover chose (or the timer chose) which enemy pawn goes home */
-/** Bully: the other players' pawns on the track in the bully's own arm (the 13 tiles next to their base). Shields protect; safe tiles do not. */
+/** Bully: the other players' pawns on the track in the bully's own arm, the one their home lane runs down (both side columns and the tip: 13 tiles). Shields protect; safe tiles do not. */
 function bullyTargets(S: GameState, bullyId: string): Pawn[] {
-  const arm = Math.floor(P(S, bullyId).start / 13);
+  const arm = P(S, bullyId).wedge;
   return livePawns(S).filter((p) => {
     if (p.ownerId === bullyId || P(S, p.ownerId).left || p.shield > 0 || !onTrack(S, p)) return false;
-    return Math.floor(trackTile(P(S, p.ownerId).start, p.progress, S.T) / 13) === arm;
+    return tileArm(trackTile(P(S, p.ownerId).start, p.progress, S.T), S.arms).arm === arm;
   });
 }
 
@@ -679,13 +713,14 @@ function resolveVote(c: Ctx) {
 function applyEvent(c: Ctx) {
   const S = c.S;
   const id = S.vote!.result!.eventId;
+  const auto = !!S.vote!.auto;
   S.vote = null;
   S.phase = 'TURN_ROLL';
   if (S.activeEvent) c.emit('event_end', { eventId: S.activeEvent.id }); // one that a Switch left unfinished makes way for the new one
   const lasting = EVENT_LASTING.includes(id);
   S.activeEvent = lasting ? { id, served: [] } : null; // one-shot events leave nothing running: no chip, no end
   S.lastEventId = id;
-  c.emit('event_start', { eventId: id, lasting });
+  c.emit('event_start', { eventId: id, lasting, auto });
   if (id === 'cardrain') {
     for (const p of activePlayers(S)) if (p.hand.length < S.pack.handLimit) {
       p.hand.push(drawCard(c.rng, S));

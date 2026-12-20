@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { CARDS, CHAT_CHIPS, EVENT_IDS, EVENT_NAMES, type CardId, type EventId } from '@ludo/engine';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { CARDS, CHAT_CHIPS, EVENT_IDS, EVENT_NAMES, type CardId, type EventId, type LogEntry } from '@ludo/engine';
 import { CARD_TEXT, EVENT_TEXT } from './text';
 import { Icon } from './icons';
 import { Sheet } from './Overlays';
@@ -10,33 +10,86 @@ import { leaveRoom, send, setState, type ChatMsg } from './store';
 import { COLORS, Token } from './shapes';
 import { useSyncExternalStore } from 'react';
 
+// ───────────────── history ─────────────────
+function Who({ id, players }: { id?: string; players: { id: string; name: string; colorShape: number }[] }) {
+  const p = players.find((q) => q.id === id);
+  if (!p) return <b>someone</b>;
+  return <span className="who"><Token shape={p.colorShape} size={16} /><b>{p.name}</b></span>;
+}
+function LogRow({ e, players }: { e: LogEntry; players: { id: string; name: string; colorShape: number }[] }) {
+  const by = <Who id={e.by} players={players} />, to = <Who id={e.to} players={players} />;
+  const cardName = e.card ? (CARDS[e.card as CardId]?.name ?? e.card) : '';
+  let icon: JSX.Element, text: JSX.Element, sub: string | null = null;
+  switch (e.type) {
+    case 'capture': icon = <Icon name="capture" size={30} color="#ff6b6b" />; text = <>{by} sent {to}'s pawn home</>; break;
+    case 'bullied': icon = <Icon name="bully" size={30} color="#ff6b6b" />; text = <>{by} bullied {to}'s pawn home</>; break;
+    case 'mine': icon = <Icon name="mine" size={30} color="#ff6b6b" />; text = <>{to}'s pawn hit {by}'s mine</>; break;
+    case 'finish': icon = <Icon name="trophy" size={30} color="#ffd23f" />; text = <>{by} got a pawn to the finish</>; break;
+    case 'card': icon = e.card && e.card in CARDS ? <CardArt card={e.card as CardId} size={34} /> : <Icon name="card" size={30} />; text = <>{by} played <b>{cardName}</b>{e.to ? <> on {to}</> : null}</>; break;
+    case 'dodge': icon = <Icon name="dodge" size={30} color="#7ee0ff" />; text = <>{by} dodged {to}'s <b>{cardName}</b></>; break;
+    case 'sixes': icon = <Icon name="die" size={30} />; text = <>{by} rolled three sixes</>; break;
+    case 'afk': icon = <Icon name="zzz" size={30} />; text = <>{by} went away</>; break;
+    case 'left': icon = <Icon name="leave" size={30} />; text = <>{by} left the game</>; break;
+    case 'frozen': icon = <Icon name="freeze" size={30} color="#7ee0ff" />; text = <>{by} missed a turn, frozen</>; break;
+    default: icon = <EventArt id={e.event!} size={36} />; text = <><b>{EVENT_NAMES[e.event!]}</b></>; sub = e.auto ? 'Picked by the game' : 'Won the vote'; break;
+  }
+  return (
+    <div className="log-row">
+      <span className="log-icon">{icon}</span>
+      <span className="log-text"><span>{text}</span>{sub && <span className="log-sub">{sub}</span>}</span>
+    </div>
+  );
+}
+
 // ───────────────── chat ─────────────────
-export function ChatDrawer({ chat, playerId, players, onClose }: { chat: ChatMsg[]; playerId: string; players: { id: string; colorShape: number }[]; onClose: () => void }) {
+export function ChatDrawer({ chat, log, playerId, players, onClose }: { chat: ChatMsg[]; log: LogEntry[]; playerId: string; players: { id: string; name: string; colorShape: number }[]; onClose: () => void }) {
   const [text, setText] = useState('');
+  const [tab, setTab] = useState<'chat' | 'history'>('chat');
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { setState({ chatOpen: true, unread: 0 }); return () => setState({ chatOpen: false }); }, []);
-  useEffect(() => { list.current?.scrollTo({ top: 1e9 }); }, [chat.length]);
+  // keyed on the newest message, not the count: the history is capped, so once it is full the length never changes again
+  useEffect(() => { if (tab === 'chat') list.current?.scrollTo({ top: 1e9 }); }, [chat[chat.length - 1]?.id, tab]);
   const sendText = (t: string) => { const v = t.trim(); if (v) { send('chat', { text: v }); setText(''); } };
   return (
     <Sheet onClose={onClose} cls="drawer chat">
-      <div className="chat-list" ref={list}>
-        {chat.map((m) => {
-          const pl = players.find((p) => p.id === m.from);
-          return (
-            <div key={m.id} className={`msg ${m.from === playerId ? 'mine' : ''}`}>
-              {pl && <Token shape={pl.colorShape} size={22} />}
-              <span className="bubble"><b>{m.name}</b> {m.text}</span>
-            </div>
-          );
-        })}
+      <div className="seg chat-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'chat'} className={tab === 'chat' ? 'on' : ''} onClick={() => setTab('chat')}><Icon name="chat" size={20} /><span>Chat</span></button>
+        <button role="tab" aria-selected={tab === 'history'} className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}><Icon name="book" size={20} /><span>History</span></button>
       </div>
-      <div className="chips">
-        {CHAT_CHIPS.map((c) => <button key={c} className="chip" onClick={() => sendText(c)}>{c}</button>)}
+      {/* both tabs share one grid cell, so the sheet keeps the Chat tab's height whichever one is showing */}
+      <div className="chat-panes">
+        <div className={`pane chat-pane ${tab === 'chat' ? '' : 'off'}`} aria-hidden={tab !== 'chat'}>
+          <div className="chat-list" ref={list}>
+            {chat.map((m) => {
+              const pl = players.find((p) => p.id === m.from);
+              return (
+                <div key={m.id} className={`msg ${m.from === playerId ? 'mine' : ''}`}>
+                  {pl && <Token shape={pl.colorShape} size={22} />}
+                  <span className="bubble"><b>{m.name}</b> {m.text}</span>
+                </div>
+              );
+            })}
+          </div>
+          <div className="chips">
+            {CHAT_CHIPS.map((c) => <button key={c} className="chip" tabIndex={tab === 'chat' ? 0 : -1} onClick={() => sendText(c)}>{c}</button>)}
+          </div>
+          <form className="chat-input" onSubmit={(e) => { e.preventDefault(); sendText(text); }}>
+            <input value={text} maxLength={200} tabIndex={tab === 'chat' ? 0 : -1} onChange={(e) => setText(e.target.value)} placeholder="…" enterKeyHint="send" />
+            <button className="btn primary icon" type="submit" tabIndex={tab === 'chat' ? 0 : -1} aria-label="send"><Icon name="check" size={22} color="#1a1d3b" /></button>
+          </form>
+        </div>
+        <div className={`pane hist-pane ${tab === 'history' ? '' : 'off'}`} aria-hidden={tab !== 'history'}>
+          <div className="chat-list event-log">
+            {log.length === 0 && <span className="log-empty">Nothing has happened yet</span>}
+            {[...log].reverse().map((e, i, all) => (
+              <Fragment key={e.id}>
+                {(i === 0 || all[i - 1].round !== e.round) && <span className="log-round">Round {e.round}</span>}
+                <LogRow e={e} players={players} />
+              </Fragment>
+            ))}
+          </div>
+        </div>
       </div>
-      <form className="chat-input" onSubmit={(e) => { e.preventDefault(); sendText(text); }}>
-        <input value={text} maxLength={200} onChange={(e) => setText(e.target.value)} placeholder="…" enterKeyHint="send" />
-        <button className="btn primary icon" type="submit" aria-label="send"><Icon name="check" size={22} color="#1a1d3b" /></button>
-      </form>
     </Sheet>
   );
 }
