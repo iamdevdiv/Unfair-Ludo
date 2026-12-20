@@ -47,12 +47,34 @@ const SESSION = 'unfairludo.session';
 /** the last room this browser was in: lets a new tab (or a reopened browser) offer a one-tap rejoin */
 const LAST = 'unfairludo.last';
 const LAST_MAX_AGE = 30 * 60 * 1000;
+/** the seat itself: lets us get back into a game after the server restarted (the connection token dies with the server, this does not) */
+const SEAT = 'unfairludo.seat';
+const SEAT_MAX_AGE = 3 * 60 * 60 * 1000; // as long as the server keeps a saved room
+function savedSeat(): { code: string; pid: string; secret: string } | null {
+  try {
+    // this tab's own seat first (two tabs in one browser can be two different players), then the browser's last one
+    const l = JSON.parse(sessionStorage.getItem(SEAT) || localStorage.getItem(SEAT) || 'null');
+    if (l && l.code && l.pid && l.secret && Date.now() - l.at < SEAT_MAX_AGE) return l;
+  } catch { /* */ }
+  return null;
+}
+/** get back into the room: the connection token while the server is still the same one, else the seat (the server restarted and restored the game) */
+async function reenter(token: string | null): Promise<Room> {
+  if (token) { try { return await client.reconnect(token); } catch { /* the room is gone from this server: try the seat */ } }
+  const seat = savedSeat();
+  if (!seat) throw new Error('no_seat');
+  const res = await fetch(`${httpBase}/api/room/${seat.code}`);
+  if (!res.ok) throw new Error('not_found');
+  const { roomId } = await res.json();
+  return await client.joinById(roomId, { resume: { pid: seat.pid, secret: seat.secret } });
+}
 export function lastSession(): { token: string; code: string } | null {
   try {
     const l = JSON.parse(localStorage.getItem(LAST) || 'null');
     if (l && l.token && Date.now() - l.at < LAST_MAX_AGE) return { token: l.token, code: l.code ?? '' };
   } catch { /* */ }
-  return null;
+  const seat = savedSeat();
+  return seat ? { token: '', code: seat.code } : null;
 }
 
 function attach(r: Room) {
@@ -61,8 +83,13 @@ function attach(r: Room) {
   const on = (type: string, fn: (m: any) => void) => r.onMessage(type, (m: any) => { if (room === r) fn(m); });
   sessionStorage.setItem(SESSION, JSON.stringify({ token: r.reconnectionToken }));
   localStorage.setItem(LAST, JSON.stringify({ token: r.reconnectionToken, code: state.code, at: Date.now() }));
-  on('hello', (m: { playerId: string; code: string }) => {
+  on('hello', (m: { playerId: string; code: string; secret?: string }) => {
     director.viewerId = m.playerId;
+    if (m.secret) {
+      const seat = JSON.stringify({ code: m.code, pid: m.playerId, secret: m.secret, at: Date.now() });
+      sessionStorage.setItem(SEAT, seat);
+      localStorage.setItem(SEAT, seat);
+    }
     setState({ playerId: m.playerId, code: m.code, status: 'online', error: null });
     localStorage.setItem(LAST, JSON.stringify({ token: r.reconnectionToken, code: m.code, at: Date.now() }));
   });
@@ -115,8 +142,8 @@ async function reconnectLoop() {
       tries++;
       try {
         const saved = JSON.parse(sessionStorage.getItem(SESSION) || 'null');
-        if (!saved) break;
-        const r = await client.reconnect(saved.token);
+        if (!saved && !savedSeat()) break;
+        const r = await reenter(saved?.token ?? null);
         attach(r);
         return;
       } catch { /* keep trying */ }
@@ -135,6 +162,8 @@ export function wake() {
 export function reset(error: string | null = null) {
   sessionStorage.removeItem(SESSION);
   localStorage.removeItem(LAST);
+  localStorage.removeItem(SEAT);
+  sessionStorage.removeItem(SEAT);
   room = null;
   director.syncShown({ pawns: [], dice: null } as any);
   setState({ ...initial, error });
@@ -186,7 +215,7 @@ export async function tryResume() {
   if (!saved) { resuming = false; return; }
   setState({ status: 'connecting' });
   leaving = false;
-  try { attach(await client.reconnect(saved.token)); } catch { if (!room) { sessionStorage.removeItem(SESSION); setState({ status: 'idle' }); } }
+  try { attach(await reenter(saved.token)); } catch { if (!room) { sessionStorage.removeItem(SESSION); setState({ status: 'idle' }); } }
   resuming = false;
 }
 
@@ -196,8 +225,8 @@ export async function rejoinLast() {
   if (!l || room) return;
   setState({ status: 'connecting', error: null });
   leaving = false;
-  try { attach(await client.reconnect(l.token)); }
-  catch { localStorage.removeItem(LAST); setState({ status: 'idle', error: 'That game is no longer available' }); }
+  try { attach(await reenter(l.token || null)); }
+  catch { localStorage.removeItem(LAST); localStorage.removeItem(SEAT); setState({ status: 'idle', error: 'That game is no longer available' }); }
 }
 
 export function leaveRoom() {

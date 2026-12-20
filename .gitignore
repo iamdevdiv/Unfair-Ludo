@@ -4,3 +4,4 @@ dist
 apache-info.txt
 .env
 .claude
+data

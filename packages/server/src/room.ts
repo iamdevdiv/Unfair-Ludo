@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { Client, Room, ServerError } from '@colyseus/core';
+import { deleteRoom, saveRoom, type SavedRoom } from './persist';
 import {
   EMOJIS, ROOM_LETTERS, createGame, publicView, privateView, reduce, shuffle,
   type Action, type GameState, type GEvent, type Intent, type Rng, type Settings,
@@ -18,8 +19,20 @@ function makeCode(): string {
   throw new Error('no room codes left');
 }
 
-interface LobbyPlayer { id: string; name: string; colorShape: number; ready: boolean; connected: boolean; joined: number }
+/** `secret` proves a returning player owns their seat after a server restart; it is only ever sent to that player */
+interface LobbyPlayer { id: string; name: string; colorShape: number; ready: boolean; connected: boolean; joined: number; secret: string }
 interface ChatMsg { id: number; from: string; name: string; text: string; t: number }
+
+const liveRooms = new Set<LudoRoom>();
+let shuttingDown = false;
+/** save every room right now (called when the process is told to stop) */
+export function flushAllRooms() {
+  shuttingDown = true;
+  for (const r of liveRooms) r.saveNow();
+}
+
+/** how long a restored room waits for its players before giving up */
+const RESTORE_WAIT_SEC = 600;
 
 const INTENTS = new Set(['ROLL', 'PICK_WILD', 'MOVE', 'CAPTURE_PICK', 'PLAY_CARD', 'CARD_MODE', 'DODGE', 'DRAFT_PICK', 'VOTE', 'DISCARD', 'DISCARD_CARD', 'BACK', 'LEAVE']);
 
@@ -42,23 +55,32 @@ export class LudoRoom extends Room {
   /** /rig: when the host presses Start, everyone (the host too) is sent to the rickroll and the game does not start */
   rickroll = false;
   joinSeq = 0;
+  /** connection id → the player it plays as. They differ only after a restart, when a player comes back on a fresh connection. */
+  seatOf = new Map<string, string>();
+  graceTimers = new Map<string, NodeJS.Timeout>();
+  idleTimer: NodeJS.Timeout | null = null;
+  saveTimer: NodeJS.Timeout | null = null;
 
-  onCreate() {
-    this.code = makeCode();
+  pid(client: Client) { return this.seatOf.get(client.sessionId) ?? client.sessionId; }
+
+  onCreate(options?: { restore?: SavedRoom }) {
+    liveRooms.add(this);
+    const saved = options?.restore;
+    if (saved) this.restore(saved); else this.code = makeCode();
     codeToRoom.set(this.code, this.roomId);
     this.setMetadata({ code: this.code } as any);
     this.setSeatReservationTime(20);
 
     this.onMessage('ready', (client, m: { ready: boolean }) => {
-      const p = this.lp(client.sessionId);
+      const p = this.lp(this.pid(client));
       if (!p || this.game) return;
-      const next = client.sessionId === this.hostId ? true : !!m?.ready;
+      const next = this.pid(client) === this.hostId ? true : !!m?.ready;
       if (p.ready === next) return;
       p.ready = next;
       this.sendLobby();
     });
     this.onMessage('slot', (client, m: { colorShape: number }) => {
-      const p = this.lp(client.sessionId);
+      const p = this.lp(this.pid(client));
       if (!p || this.game) return;
       const v = Number(m?.colorShape);
       if (!Number.isInteger(v) || v < 0 || v > 7 || this.lobby.some((q) => q.colorShape === v)) return;
@@ -66,7 +88,7 @@ export class LudoRoom extends Room {
       this.sendLobby();
     });
     this.onMessage('settings', (client, m: Partial<Settings>) => {
-      if (client.sessionId !== this.hostId || this.game) return;
+      if (this.pid(client) !== this.hostId || this.game) return;
       if (m.pack && ['classic', 'chaos', 'anarchy'].includes(m.pack)) this.settings.pack = m.pack;
       if (m.timerSec && [20, 30, 45].includes(m.timerSec)) this.settings.timerSec = m.timerSec as 20 | 30 | 45;
       if (m.maxPlayers && m.maxPlayers >= 2 && m.maxPlayers <= 8) this.settings.maxPlayers = Math.max(m.maxPlayers, this.lobby.length);
@@ -74,7 +96,7 @@ export class LudoRoom extends Room {
       this.sendLobby();
     });
     this.onMessage('start', (client) => {
-      if (client.sessionId !== this.hostId || this.game) return;
+      if (this.pid(client) !== this.hostId || this.game) return;
       const here = this.lobby.filter((p) => p.connected);
       if (here.length < 2) return client.send('toast', { icon: 'users' });
       if (!here.every((p) => p.ready || p.id === this.hostId)) return client.send('toast', { icon: 'check' });
@@ -82,16 +104,16 @@ export class LudoRoom extends Room {
       this.startGame(here);
     });
     this.onMessage('rematch', (client) => {
-      if (client.sessionId !== this.hostId || !this.game || this.game.phase !== 'GAME_OVER') return;
+      if (this.pid(client) !== this.hostId || !this.game || this.game.phase !== 'GAME_OVER') return;
       this.endGameToLobby();
     });
     this.onMessage('intent', (client, m: Intent) => {
       if (!this.game || !m || typeof m.type !== 'string' || !INTENTS.has(m.type)) return;
-      const action = { ...m, playerId: client.sessionId } as Action;
+      const action = { ...m, playerId: this.pid(client) } as Action;
       this.dispatch(action, client);
     });
     this.onMessage('chat', (client, m: { text: string }) => {
-      const p = this.lp(client.sessionId);
+      const p = this.lp(this.pid(client));
       const text = String(m?.text ?? '').trim().slice(0, 200);
       if (!p || !text) return;
       const now = Date.now();
@@ -101,40 +123,107 @@ export class LudoRoom extends Room {
       this.chat.push(msg);
       if (this.chat.length > 50) this.chat.shift();
       this.broadcast('chat', msg);
+      this.markDirty();
     });
     this.onMessage('emoji', (client, m: { toId: string; emoji: string }) => {
       const now = Date.now();
-      if (now - (this.lastEmojiAt.get(client.sessionId) ?? 0) < 2000) return;
+      const from = this.pid(client);
+      if (now - (this.lastEmojiAt.get(from) ?? 0) < 2000) return;
       if (!EMOJIS.includes(m?.emoji) || !this.lp(m?.toId)) return;
-      this.lastEmojiAt.set(client.sessionId, now);
-      this.broadcast('emoji', { fromId: client.sessionId, toId: m.toId, emoji: m.emoji, n: ++this.chatSeq });
+      this.lastEmojiAt.set(from, now);
+      this.broadcast('emoji', { fromId: from, toId: m.toId, emoji: m.emoji, n: ++this.chatSeq });
     });
     this.onMessage('sync', (client) => this.sendSnapshot(client, true));
+
+    if (saved) {
+      // nobody is connected yet: wait for them to come back, and keep the room alive meanwhile
+      this.autoDispose = false;
+      this.idleTimer = setTimeout(() => { if (this.clients.length === 0) this.disconnect(); }, RESTORE_WAIT_SEC * 1000);
+      for (const p of this.lobby) this.startGrace(p.id);
+      if (this.game?.timer) {
+        // the clock carries on from where it was, but players get a few seconds to reconnect first
+        const total = this.game.timer.lead + this.game.timer.ms;
+        this.armTimer(Math.max(total - saved.elapsed, 8000));
+      }
+    }
   }
 
   onAuth(_client: Client, options: any) {
+    const rs = options?.resume;
+    if (rs && typeof rs === 'object') {
+      // a player coming back to their seat (after a server restart): proven by the secret they were given when they joined
+      const p = typeof rs.pid === 'string' ? this.lp(rs.pid) : undefined;
+      const inGame = this.game?.players.find((x) => x.id === p?.id);
+      if (!p || !p.secret || typeof rs.secret !== 'string' || rs.secret !== p.secret || inGame?.left) throw new ServerError(4004, 'Seat not found');
+      return { resume: p.id };
+    }
     if (this.game) throw new ServerError(4002, 'Game in progress');
     if (this.lobby.length >= this.settings.maxPlayers) throw new ServerError(4003, 'Room is full');
-    void options;
     return true;
   }
 
   onJoin(client: Client, options: { name?: string }) {
+    const back = (client.auth as { resume?: string } | undefined)?.resume;
+    if (back) { this.comeBack(client, back); return; }
+    this.seatOf.set(client.sessionId, client.sessionId);
     let name = String(options?.name ?? '').trim().slice(0, 14) || 'Player';
     const base = name;
     let n = 2;
     while (this.lobby.some((p) => p.name.toLowerCase() === name.toLowerCase())) name = `${base} ${n++}`.slice(0, 14);
     const free = [0, 1, 2, 3, 4, 5, 6, 7].find((i) => !this.lobby.some((p) => p.colorShape === i)) ?? 0;
     const isFirst = this.lobby.length === 0;
-    this.lobby.push({ id: client.sessionId, name, colorShape: free, ready: isFirst, connected: true, joined: ++this.joinSeq });
+    this.lobby.push({ id: client.sessionId, name, colorShape: free, ready: isFirst, connected: true, joined: ++this.joinSeq, secret: randomBytes(18).toString('hex') });
     if (isFirst) this.hostId = client.sessionId;
-    client.send('hello', { playerId: client.sessionId, code: this.code });
+    client.send('hello', { playerId: client.sessionId, code: this.code, secret: this.lp(client.sessionId)!.secret });
     this.sendLobby();
     for (const m of this.chat) client.send('chat', m);
   }
 
+  /** a player returning to their seat on a new connection (after a server restart) */
+  comeBack(client: Client, id: string) {
+    this.seatOf.set(client.sessionId, id);
+    this.cancelGrace(id);
+    this.keepAlive();
+    const p = this.lp(id);
+    if (p) p.connected = true;
+    if (this.game) this.dispatch({ type: 'SET_CONN', playerId: id, connected: true });
+    else this.sendLobby();
+    client.send('hello', { playerId: id, code: this.code, secret: p?.secret });
+    client.send('lobby', this.lobbyView());
+    this.sendSnapshot(client, true);
+    for (const m of this.chat) client.send('chat', m);
+  }
+
+  /** the room was restored and has players again: from here on it disposes itself like any other room */
+  keepAlive() {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+    this.autoDispose = true;
+  }
+
+  startGrace(id: string) {
+    this.cancelGrace(id);
+    this.graceTimers.set(id, setTimeout(() => {
+      this.graceTimers.delete(id);
+      if (this.lp(id)?.connected) return;
+      this.dropSeat(id);
+    }, (this.game ? 300 : RESTORE_WAIT_SEC) * 1000));
+  }
+  cancelGrace(id: string) {
+    const t = this.graceTimers.get(id);
+    if (t) clearTimeout(t);
+    this.graceTimers.delete(id);
+  }
+  /** nobody came back for this player: a game goes on without them, a lobby simply loses them */
+  dropSeat(id: string) {
+    if (this.game) this.dispatch({ type: 'MARK_AFK', playerId: id });
+    else this.removePlayer(id);
+  }
+
   async onLeave(client: Client, consented: boolean) {
-    const id = client.sessionId;
+    const id = this.pid(client);
+    // the same player is already back on another connection: this one is just a stale socket
+    if (this.clients.some((c) => c !== client && this.pid(c) === id)) return;
     if (consented) { this.removePlayer(id); return; }
     const p = this.lp(id);
     if (p) p.connected = false;
@@ -147,19 +236,64 @@ export class LudoRoom extends Room {
       if (q) q.connected = true;
       if (this.game) this.dispatch({ type: 'SET_CONN', playerId: id, connected: true });
       else this.sendLobby();
-      back.send('hello', { playerId: id, code: this.code });
+      back.send('hello', { playerId: id, code: this.code, secret: q?.secret });
       back.send('lobby', this.lobbyView());
       this.sendSnapshot(back, true);
       for (const m of this.chat) back.send('chat', m);
     } catch {
-      if (this.game) this.dispatch({ type: 'MARK_AFK', playerId: id });
-      else this.removePlayer(id);
+      // they may have come back on a fresh connection meanwhile (after a restart): then they are not gone
+      if (this.clients.some((c) => this.pid(c) === id)) return;
+      this.dropSeat(id);
     }
   }
 
   onDispose() {
+    liveRooms.delete(this);
     codeToRoom.delete(this.code);
     if (this.timerHandle) clearTimeout(this.timerHandle);
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    for (const t of this.graceTimers.values()) clearTimeout(t);
+    if (!shuttingDown) deleteRoom(this.code); // a room that ended on purpose is not restored
+  }
+
+  // ───────── saving ─────────
+  /** save soon (not on every keystroke of a burst of actions) */
+  markDirty() {
+    if (this.saveTimer || shuttingDown) return;
+    this.saveTimer = setTimeout(() => { this.saveTimer = null; this.saveNow(); }, 250);
+  }
+
+  saveNow() {
+    if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
+    const g = this.game;
+    saveRoom({
+      v: 1,
+      savedAt: Date.now(),
+      code: this.code,
+      hostId: this.hostId,
+      settings: this.settings,
+      lobby: this.lobby.map(({ id, name, colorShape, ready, joined, secret }) => ({ id, name, colorShape, ready, joined, secret })),
+      game: g,
+      chat: this.chat,
+      chatSeq: this.chatSeq,
+      joinSeq: this.joinSeq,
+      rigged: [...this.rigged],
+      elapsed: g?.timer ? Math.max(0, Date.now() - this.armedAt) : 0,
+    });
+  }
+
+  restore(s: SavedRoom) {
+    this.code = s.code;
+    this.hostId = s.hostId;
+    this.settings = s.settings;
+    this.lobby = s.lobby.map((p) => ({ ...p, connected: false }));
+    this.game = s.game;
+    if (this.game) for (const p of this.game.players) p.connected = false;
+    this.chat = s.chat;
+    this.chatSeq = s.chatSeq;
+    this.joinSeq = s.joinSeq;
+    this.rigged = new Map(s.rigged);
   }
 
   // ───────── lobby helpers ─────────
@@ -187,7 +321,7 @@ export class LudoRoom extends Room {
       players: this.lobby.map(({ id, name, colorShape, ready, connected }) => ({ id, name, colorShape, ready, connected })),
     };
   }
-  sendLobby() { this.broadcast('lobby', this.lobbyView()); }
+  sendLobby() { this.broadcast('lobby', this.lobbyView()); this.markDirty(); }
 
   // ───────── game ─────────
   startGame(here: LobbyPlayer[]) {
@@ -240,10 +374,12 @@ export class LudoRoom extends Room {
 
   afterChange(events: GEvent[], snapshot: boolean) {
     this.armTimer();
+    this.markDirty();
     for (const client of this.clients) this.sendSnapshot(client, snapshot, events);
   }
 
-  armTimer() {
+  /** `remaining`: arm for less than the timer's full length (a restored room picks its clock up part-way) */
+  armTimer(remaining?: number) {
     const g = this.game;
     if (!g || !g.timer) {
       if (this.timerHandle) clearTimeout(this.timerHandle);
@@ -254,9 +390,11 @@ export class LudoRoom extends Room {
     if (g.timer.id === this.armedId) return;
     if (this.timerHandle) clearTimeout(this.timerHandle);
     this.armedId = g.timer.id;
-    this.armedAt = Date.now();
+    const total = g.timer.lead + g.timer.ms;
+    const wait = remaining ?? total;
+    this.armedAt = Date.now() - (total - wait);
     const id = g.timer.id;
-    this.timerHandle = setTimeout(() => this.dispatch({ type: 'TIMEOUT', timerId: id }), g.timer.lead + g.timer.ms);
+    this.timerHandle = setTimeout(() => this.dispatch({ type: 'TIMEOUT', timerId: id }), wait);
   }
 
   sendSnapshot(client: Client, snapshot: boolean, events: GEvent[] = []) {
@@ -269,13 +407,14 @@ export class LudoRoom extends Room {
       const spent = Math.max(0, elapsed - pub.timer.lead);
       pub.timer = { ...pub.timer, lead, ms: Math.max(0, pub.timer.ms - spent) };
     }
-    const isPlayer = g.players.some((p) => p.id === client.sessionId);
+    const me = this.pid(client);
+    const isPlayer = g.players.some((p) => p.id === me);
     client.send('snap', {
       pub,
-      me: isPlayer ? privateView(g, client.sessionId) : null,
+      me: isPlayer ? privateView(g, me) : null,
       events: snapshot ? [] : events,
       snapshot,
-      playerId: client.sessionId,
+      playerId: me,
     });
   }
 }

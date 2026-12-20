@@ -4,7 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Server, matchMaker } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
-import { LudoRoom, codeToRoom } from './room';
+import { LudoRoom, codeToRoom, flushAllRooms } from './room';
+import { loadRooms } from './persist';
 
 const PORT = Number(process.env.PORT ?? 2567);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -64,6 +65,29 @@ const httpServer = http.createServer(async (req, res) => {
 
 const gameServer = new Server({
   transport: new WebSocketTransport({ server: httpServer, maxPayload: 16 * 1024 }),
+  // Colyseus's own shutdown closes every room cleanly, which would end the games. We save them and just stop: players reconnect and carry on.
+  gracefullyShutdown: false,
 });
 gameServer.define('ludo', LudoRoom);
-gameServer.listen(PORT, '0.0.0.0').then(() => console.log(`Unfair Ludo server on :${PORT}`));
+
+let stopping = false;
+function stop(code: number) {
+  if (stopping) return;
+  stopping = true;
+  try { flushAllRooms(); } catch (e) { console.error('could not save rooms on exit', e); }
+  process.exit(code);
+}
+process.on('SIGINT', () => stop(0));
+process.on('SIGTERM', () => stop(0));
+process.on('SIGUSR2', () => stop(0));
+process.on('uncaughtException', (e) => { console.error(e); stop(1); });
+
+gameServer.listen(PORT, '0.0.0.0').then(async () => {
+  console.log(`Unfair Ludo server on :${PORT}`);
+  // bring back the games that were running when the server last stopped
+  let n = 0;
+  for (const saved of loadRooms()) {
+    try { await matchMaker.createRoom('ludo', { restore: saved }); n++; } catch (e) { console.error('could not restore room', saved.code, e); }
+  }
+  if (n) console.log(`Restored ${n} room${n === 1 ? '' : 's'}`);
+});
