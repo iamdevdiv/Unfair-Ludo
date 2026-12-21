@@ -35,9 +35,13 @@ export function newCycle(n: number): Cycle {
   return { n, cardPlayed: false, cardMode: false, moved: false, hasSix: false, capture: false, finish: false, mine: false, noMove: false, modeGranted: false, held: null };
 }
 
-export function drawCard(rng: Rng, S: Pick<GameState, 'pack'>, exclude: CardId[] = []): CardId {
-  const items = S.pack.pool
-    .filter((c) => !exclude.includes(c))
+/** `forId`: who the card is for. A player with no pawn in the base is never dealt a Revive: it could not be played. */
+export function drawCard(rng: Rng, S: Pick<GameState, 'pack' | 'pawns'>, exclude: CardId[] = [], forId?: string): CardId {
+  const noRevive = forId !== undefined && !S.pawns.some((p) => p.ownerId === forId && !p.gone && p.progress === 0);
+  const skip = noRevive ? [...exclude, 'resurrect' as CardId] : exclude;
+  let from = S.pack.pool.filter((c) => !skip.includes(c));
+  if (!from.length) from = S.pack.pool.filter((c) => !exclude.includes(c));
+  const items = from
     .map((c) => ({ item: c, w: CARDS[c].weight * (S.pack.boost.includes(c) ? 2 : 1) }));
   return pickWeighted(rng, items);
 }
@@ -204,7 +208,7 @@ function sendHome(c: Ctx, q: Pawn, by: Pawn, tile: number) {
   // comeback help: a capturer with an empty hand is dealt a card
   const cap = P(c.S, by.ownerId);
   if (!cap.hand.length && c.S.pack.pool.length) {
-    cap.hand.push(drawCard(c.rng, c.S));
+    cap.hand.push(drawCard(c.rng, c.S, [], cap.id));
     c.emit('card_draw', { playerId: cap.id, reason: 'capture', tile });
   }
 }
@@ -235,7 +239,7 @@ function finishLanding(c: Ctx, pawn: Pawn, t: number) {
     if (S.pack.pool.length) {
       if (me.hand.length >= S.pack.handLimit) c.emit('card_tile', { playerId: me.id, pawnId: pawn.id, tile: t, full: true });
       else {
-        me.hand.push(drawCard(c.rng, S));
+        me.hand.push(drawCard(c.rng, S, [], me.id));
         c.emit('card_tile', { playerId: me.id, pawnId: pawn.id, tile: t, full: false });
       }
     }
@@ -671,7 +675,7 @@ function startRound(c: Ctx) {
     const min = Math.min(...scores);
     const lows = act.filter((_, i) => scores[i] === min);
     if (lows.length === 1 && lows[0].hand.length < S.pack.handLimit) {
-      lows[0].hand.push(drawCard(c.rng, S));
+      lows[0].hand.push(drawCard(c.rng, S, [], lows[0].id));
       c.emit('card_draw', { playerId: lows[0].id, reason: 'rubber' });
     }
   }
@@ -723,7 +727,7 @@ function applyEvent(c: Ctx) {
   c.emit('event_start', { eventId: id, lasting, auto });
   if (id === 'cardrain') {
     for (const p of activePlayers(S)) if (p.hand.length < S.pack.handLimit) {
-      p.hand.push(drawCard(c.rng, S));
+      p.hand.push(drawCard(c.rng, S, [], p.id));
       c.emit('card_draw', { playerId: p.id, reason: 'rain' });
     }
   } else if (id === 'leadertax') {
