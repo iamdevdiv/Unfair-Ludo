@@ -10,6 +10,9 @@ const cryptoRng: Rng = { next: () => randomBytes(4).readUInt32LE(0) / 4294967296
 
 export const codeToRoom = new Map<string, string>();
 
+/** Saved games the server itself is bringing back. A browser can send `restore` when it creates a room, but never one of these objects. */
+export const trustedSaves = new WeakSet<SavedRoom>();
+
 function makeCode(): string {
   for (let tries = 0; tries < 200; tries++) {
     let c = '';
@@ -61,11 +64,14 @@ export class LudoRoom extends Room {
   idleTimer: NodeJS.Timeout | null = null;
   saveTimer: NodeJS.Timeout | null = null;
 
+  /** a message the handlers cannot make sense of is logged and ignored, rather than stopping the server */
+  onUncaughtException(e: Error, method: string) { console.error('error in', method, e.message); }
+
   pid(client: Client) { return this.seatOf.get(client.sessionId) ?? client.sessionId; }
 
   onCreate(options?: { restore?: SavedRoom }) {
     liveRooms.add(this);
-    const saved = options?.restore;
+    const saved = options?.restore && trustedSaves.has(options.restore) ? options.restore : undefined;
     if (saved) this.restore(saved); else this.code = makeCode();
     codeToRoom.set(this.code, this.roomId);
     this.setMetadata({ code: this.code } as any);

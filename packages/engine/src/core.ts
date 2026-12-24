@@ -918,6 +918,9 @@ function resolveCard(c: Ctx, actorId: string, card: CardId, t: Targets, ret: 'TU
 }
 
 // ───────────────────────── reducer ─────────────────────────
+/** a whole number from 0 up to (not including) `length`: indexes come from browsers, so nothing else is let through */
+const inRange = (i: unknown, length: number) => Number.isInteger(i) && (i as number) >= 0 && (i as number) < length;
+
 export interface ReduceResult { state: GameState; events: GEvent[]; error?: string }
 
 export function reduce(prev: GameState, action: Action, rng: Rng): ReduceResult {
@@ -975,13 +978,13 @@ export function reduce(prev: GameState, action: Action, rng: Rng): ReduceResult 
     }
     case 'PICK_WILD': {
       if (S.phase !== 'TURN_ACT' || !isActive || !S.wildPending) return reject('phase');
-      if (!(act.value >= 1 && act.value <= 6)) return reject('value');
+      if (!Number.isInteger(act.value) || !inRange(act.value - 1, 6)) return reject('value');
       pickWild(c, act.value);
       return done();
     }
     case 'CARD_MODE': {
       if (S.phase !== 'TURN_ACT' || !isActive || S.wildPending || S.cyc.moved) return reject('phase');
-      S.cyc.cardMode = act.active;
+      S.cyc.cardMode = !!act.active;
       // Card mode never restarts a running timer. The one exception: a short auto-resolve pause (no-move / auto-move)
       // would end the turn under the player's finger, so the first time it is swapped for a real turn timer.
       if (act.active) {
@@ -1054,11 +1057,11 @@ export function reduce(prev: GameState, action: Action, rng: Rng): ReduceResult 
         if (S.draft.kind !== 'six') return reject('skip');
         ent.done = true;
       } else {
+        if (!inRange(act.index, ent.options.length)) return reject('index');
         const card = ent.options[act.index];
-        if (!card) return reject('index');
         if (me.hand.length >= S.pack.handLimit) {
-          if (act.discard === undefined || !me.hand[act.discard]) return reject('discard');
-          me.hand.splice(act.discard, 1);
+          if (!inRange(act.discard, me.hand.length)) return reject('discard');
+          me.hand.splice(act.discard!, 1);
         }
         me.hand.push(card);
         c.emit('draft_pick', { playerId: me.id });
@@ -1071,7 +1074,7 @@ export function reduce(prev: GameState, action: Action, rng: Rng): ReduceResult 
     }
     case 'VOTE': {
       if (S.phase !== 'EVENT_VOTE' || !S.vote || S.vote.result) return reject('phase');
-      if (!(act.index >= 0 && act.index < S.vote.options.length)) return reject('index');
+      if (!inRange(act.index, S.vote.options.length)) return reject('index');
       S.vote.votes[me.id] = act.index;
       c.emit('voted', { playerId: me.id });
       checkVoteDone(c);
@@ -1088,7 +1091,7 @@ export function reduce(prev: GameState, action: Action, rng: Rng): ReduceResult 
       return done();
     }
     case 'DISCARD': {
-      if (S.phase !== 'DISCARD' || !S.discard || S.discard.playerId !== me.id || !me.hand[act.index]) return reject('phase');
+      if (S.phase !== 'DISCARD' || !S.discard || S.discard.playerId !== me.id || !inRange(act.index, me.hand.length)) return reject('phase');
       me.hand.splice(act.index, 1);
       finishDiscard(c);
       return done();

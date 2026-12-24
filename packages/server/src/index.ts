@@ -4,8 +4,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Server, matchMaker } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
-import { LudoRoom, codeToRoom, flushAllRooms } from './room';
+import { LudoRoom, codeToRoom, flushAllRooms, trustedSaves } from './room';
 import { loadRooms } from './persist';
+import { login, rigEnabled, signedIn } from './auth';
 
 const PORT = Number(process.env.PORT ?? 2567);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -16,7 +17,7 @@ const MIME: Record<string, string> = {
   '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2',
 };
 
-const httpServer = http.createServer(async (req, res) => {
+async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://x');
   const cors = { 'Access-Control-Allow-Origin': '*' };
   const m = url.pathname.match(/^\/api\/room\/([A-Za-z]{4})$/);
@@ -33,24 +34,37 @@ const httpServer = http.createServer(async (req, res) => {
     res.end(JSON.stringify(body ?? { error: 'not_found' }));
     return;
   }
-  // /rig: pick a player in a room and set the message that replaces whatever they type in the chat
-  const rg = url.pathname.match(/^\/api\/rig\/([A-Za-z]{4})$/);
+  // /rig: pick a player in a room and set the message that replaces whatever they type in the chat. Needs the password.
+  const rg = url.pathname.match(/^\/api\/rig\/(login|[A-Za-z]{4})$/);
   if (rg) {
-    const json = (status: number, body: unknown) => { res.writeHead(status, { ...cors, 'Access-Control-Allow-Headers': 'Content-Type', 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
-    if (req.method === 'OPTIONS') { res.writeHead(204, { ...cors, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type' }); res.end(); return; }
+    const headers = { ...cors, 'Access-Control-Allow-Headers': 'Content-Type, Authorization' };
+    const json = (status: number, body: unknown) => { res.writeHead(status, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
+    if (req.method === 'OPTIONS') { res.writeHead(204, { ...headers, 'Access-Control-Allow-Methods': 'GET, POST' }); res.end(); return; }
+    if (!rigEnabled()) return json(503, { error: 'off' });
+    const isLogin = rg[1] === 'login';
+    if (!isLogin && !signedIn(req)) return json(401, { error: 'signed_out' });
+    let b: { password?: unknown; playerId?: unknown; text?: unknown; rickroll?: unknown } = {};
+    if (req.method === 'POST') {
+      let raw = '';
+      for await (const chunk of req) { raw += chunk; if (raw.length > 2048) return json(413, { error: 'too_big' }); }
+      try { b = JSON.parse(raw); } catch { return json(400, { error: 'bad_json' }); }
+      if (!b || typeof b !== 'object') return json(400, { error: 'bad_json' });
+    }
+    if (isLogin) {
+      if (req.method !== 'POST') return json(405, { error: 'post_only' });
+      const result = login(req, b.password);
+      return json('token' in result ? 200 : result.error === 'wrong' ? 401 : 429, result);
+    }
     const roomId = codeToRoom.get(rg[1].toUpperCase());
     const room = roomId ? (matchMaker.getLocalRoomById(roomId) as LudoRoom | undefined) : undefined;
     if (!room) return json(404, { error: 'not_found' });
     if (req.method === 'POST') {
-      let raw = '';
-      for await (const chunk of req) { raw += chunk; if (raw.length > 2048) return json(413, { error: 'too_big' }); }
-      let b: { playerId?: string; text?: string; rickroll?: boolean } = {};
-      try { b = JSON.parse(raw); } catch { return json(400, { error: 'bad_json' }); }
       if (typeof b.rickroll === 'boolean') room.rickroll = b.rickroll;
       else {
-        if (!room.lobby.some((p) => p.id === b.playerId)) return json(404, { error: 'no_player' });
-        const text = String(b.text ?? '').trim().slice(0, 200);
-        if (text) room.rigged.set(b.playerId!, text); else room.rigged.delete(b.playerId!);
+        const { playerId } = b;
+        if (typeof playerId !== 'string' || !room.lobby.some((p) => p.id === playerId)) return json(404, { error: 'no_player' });
+        const text = (typeof b.text === 'string' ? b.text : '').trim().slice(0, 200);
+        if (text) room.rigged.set(playerId, text); else room.rigged.delete(playerId);
       }
     }
     return json(200, { rickroll: room.rickroll, players: room.lobby.map((p) => ({ id: p.id, name: p.name, rig: room.rigged.get(p.id) ?? '' })) });
@@ -61,6 +75,15 @@ const httpServer = http.createServer(async (req, res) => {
   const hashed = file.includes(`${path.sep}assets${path.sep}`);
   res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache' });
   fs.createReadStream(file).pipe(res);
+}
+
+const httpServer = http.createServer((req, res) => {
+  // a malformed address or body gets an error back instead of leaving the request hanging
+  handle(req, res).catch(() => {
+    if (res.headersSent) return res.destroy();
+    res.writeHead(400);
+    res.end('bad request');
+  });
 });
 
 const gameServer = new Server({
@@ -87,6 +110,7 @@ gameServer.listen(PORT, '0.0.0.0').then(async () => {
   // bring back the games that were running when the server last stopped
   let n = 0;
   for (const saved of loadRooms()) {
+    trustedSaves.add(saved);
     try { await matchMaker.createRoom('ludo', { restore: saved }); n++; } catch (e) { console.error('could not restore room', saved.code, e); }
   }
   if (n) console.log(`Restored ${n} room${n === 1 ? '' : 's'}`);

@@ -12,22 +12,36 @@ export function Rig() {
   const [note, setNote] = useState<string | null>(null);
 
   const [rick, setRick] = useState(false);
+  // the login lives in memory only: closing or reloading the tab asks for the password again
+  const [token, setToken] = useState<string | null>(null);
+  const [password, setPassword] = useState('');
+
+  const login = async () => {
+    try {
+      const res = await fetch(`${httpBase}/api/rig/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
+      setPassword('');
+      if (!res.ok) { setNote(res.status === 401 ? 'Wrong password' : res.status === 429 ? 'Too many tries. Wait a while.' : res.status === 503 ? 'No password is set on the server' : 'Something went wrong'); return; }
+      setToken((await res.json()).token); setNote(null);
+    } catch { setNote('Could not reach the server'); }
+  };
 
   const call = useCallback(async (c: string, body?: { playerId: string; text: string } | { rickroll: boolean }) => {
     try {
-      const res = await fetch(`${httpBase}/api/rig/${c}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+      const auth = { Authorization: `Bearer ${token}` };
+      const res = await fetch(`${httpBase}/api/rig/${c}`, body ? { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { headers: auth });
+      if (res.status === 401) { setToken(null); setNote('Signed out. Enter the password again.'); return null; }
       if (!res.ok) { setPlayers(null); setNote(res.status === 404 ? 'Room not found' : 'Something went wrong'); return null; }
       const data: { players: RigPlayer[]; rickroll: boolean } = await res.json();
       setPlayers(data.players); setRick(data.rickroll); setNote(null);
       return data.players;
     } catch { setPlayers(null); setNote('Could not reach the server'); return null; }
-  }, []);
+  }, [token]);
 
   // the list loads as soon as the code is complete
   useEffect(() => {
     setSel(null); setText('');
-    if (code.length === 4) void call(code); else { setPlayers(null); setNote(null); }
-  }, [code, call]);
+    if (token && code.length === 4) void call(code); else { setPlayers(null); if (token) setNote(null); }
+  }, [code, token, call]);
 
   const pick = (p: RigPlayer) => { setSel(p.id); setText(p.rig); setNote(null); };
   const save = async () => {
@@ -35,6 +49,16 @@ export function Rig() {
     const list = await call(code, { playerId: sel, text });
     if (list) setNote(text.trim() ? 'Set. Their next message will be replaced.' : 'Cleared. They can chat normally.');
   };
+
+  if (!token) return (
+    <div className="phone" style={{ overflowY: 'auto', padding: '28px 20px 40px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <h1 style={{ fontFamily: 'var(--font-display, inherit)', fontSize: 34, margin: 0, textAlign: 'center' }}>RIG</h1>
+      <input className="field code" type="password" inputMode="numeric" value={password} maxLength={8} autoFocus autoComplete="off" placeholder="••••••••" aria-label="Password"
+        onChange={(e) => setPassword(e.target.value.replace(/\D/g, ''))} onKeyDown={(e) => { if (e.key === 'Enter' && password.length === 8) void login(); }} />
+      <button className="btn primary" disabled={password.length !== 8} onClick={() => void login()} style={{ minHeight: 54 }}>Unlock</button>
+      {note && <div role="status" style={{ textAlign: 'center', fontWeight: 800, color: 'var(--accent)' }}>{note}</div>}
+    </div>
+  );
 
   return (
     <div className="phone" style={{ overflowY: 'auto', padding: '28px 20px 40px', display: 'flex', flexDirection: 'column', gap: 14 }}>

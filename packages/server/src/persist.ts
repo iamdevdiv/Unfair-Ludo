@@ -26,7 +26,12 @@ export interface SavedRoom {
   elapsed: number;
 }
 
-const file = (code: string) => path.join(DATA_DIR, `${code}.json`);
+/** room codes are four capital letters, which also keeps every save inside DATA_DIR */
+const isCode = (code: unknown): code is string => typeof code === 'string' && /^[A-Z]{4}$/.test(code);
+const file = (code: string) => {
+  if (!isCode(code)) throw new Error('bad room code');
+  return path.join(DATA_DIR, `${code}.json`);
+};
 
 export function saveRoom(s: SavedRoom) {
   try {
@@ -51,7 +56,7 @@ export function loadRooms(): SavedRoom[] {
     if (!n.endsWith('.json')) continue;
     try {
       const s = JSON.parse(fs.readFileSync(f, 'utf8')) as SavedRoom;
-      if (s.v !== 1 || !s.code || Date.now() - s.savedAt > MAX_AGE_MS) { fs.rmSync(f, { force: true }); continue; }
+      if (s.v !== 1 || !isCode(s.code) || Date.now() - s.savedAt > MAX_AGE_MS) { fs.rmSync(f, { force: true }); continue; }
       out.push(s);
     } catch (e) { console.error('skipping unreadable room file', n, e); }
   }
