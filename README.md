@@ -2,7 +2,7 @@
 
 Ludo, but it doesn't play fair. For 2 to 8 players, in the browser, on your phones.
 
-**Play it:** https://unfair.iamdevdiv.com
+**Play it:** https://unfairludo.iamdevdiv.com
 
 ## Why it exists
 
