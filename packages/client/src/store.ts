@@ -173,6 +173,8 @@ function readable(e: any): string {
   const msg = String(e?.message ?? e);
   if (/in progress/i.test(msg)) return 'Game in progress';
   if (/full/i.test(msg)) return 'Room is full';
+  if (/server busy/i.test(msg)) return 'Server busy, try later';
+  if (/too many rooms/i.test(msg)) return 'Too many new rooms. Wait a bit.';
   if (/not.?found|not_found|locked|invalid/i.test(msg)) return 'Room not found';
   return 'Could not connect';
 }

@@ -7,6 +7,7 @@ import { WebSocketTransport } from '@colyseus/ws-transport';
 import { LudoRoom, codeToRoom, flushAllRooms, trustedSaves } from './room';
 import { loadRooms } from './persist';
 import { login, rigEnabled, signedIn } from './auth';
+import { limitRooms } from './limits';
 
 const PORT = Number(process.env.PORT ?? 2567);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -92,6 +93,7 @@ const gameServer = new Server({
   gracefullyShutdown: false,
 });
 gameServer.define('ludo', LudoRoom);
+limitRooms();
 
 let stopping = false;
 function stop(code: number) {

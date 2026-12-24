@@ -29,7 +29,7 @@ const PER_VISITOR = 5;
 const EVERYONE = 50;
 let fails: { who: string; at: number }[] = [];
 
-function visitor(req: IncomingMessage): string {
+export function visitor(req: IncomingMessage): string {
   const from = req.socket.remoteAddress ?? '';
   // behind the web server on the same machine, the real address is the last one it added
   const local = from === '127.0.0.1' || from === '::1' || from === '::ffff:127.0.0.1';
